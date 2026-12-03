@@ -1,7 +1,7 @@
-# GD Skin Studio (Android)
+# GD Skin Studio
 
-A Geometry Dash launcher (forked from the open-source Geode launcher) that
-comes with one mod: **Skin Studio**.
+**Skin Studio** is a Geode mod for Geometry Dash, for Android (bundled in a
+launcher forked from the open-source Geode launcher) and for PC (Steam).
 
 - **Every icon unlocked**: all cubes, ships, balls, UFOs, waves, robots,
   spiders, swings, jetpacks, trails, death effects, ship fires and colours can
@@ -15,12 +15,23 @@ comes with one mod: **Skin Studio**.
   animated multi-part icons, so they keep their normal look).
   Photo icons only show on your screen; other players see your normal icon.
 
-It uses your own Geometry Dash install (Play Store, version 2.2081). The game
-itself is not included or modified.
+It uses your own Geometry Dash install: on Android the Play Store game
+(version 2.2081, Geode v5), on PC the Steam game (version 2.2091, Geode v6).
+The game itself is not included or modified.
+
+## PC (Steam)
+1. Install Geode for your Steam Geometry Dash (https://geode-sdk.org).
+2. Download `william.gd-skin-studio.geode` from the newest release:
+   `https://github.com/<owner>/<repo>/releases/latest/download/william.gd-skin-studio.geode`
+3. Put it in `Geometry Dash\geode\mods` (in Steam: right-click Geometry Dash >
+   Manage > Browse local files), then start the game.
+
+The PC build is the same source compiled against Geode v6.1.0 for GD 2.2091
+(`pc` job in the workflow; `src/compat.hpp` covers the v5/v6 differences).
 
 ## Get the APK
-Every push to `main` builds the APK on GitHub Actions (~10 min) and publishes
-it as a release named `build-<number>`. Newest build:
+Every push to `main` builds the APK and the PC mod on GitHub Actions (~10 min)
+and publishes both as a release named `build-<number>`. Newest APK:
 `https://github.com/<owner>/<repo>/releases/latest/download/gd-skin-studio.apk`
 
 ## Install on BlueStacks
@@ -35,7 +46,7 @@ It installs next to normal Geode and GD AI Learner, with its own separate mods
 folder and settings.
 
 ## Layout
-- `mod/`: the Skin Studio mod (C++, Geode SDK 5.11.2).
+- `mod/`: the Skin Studio mod (C++; Geode SDK 5.11.2 for Android, 6.1.0 for PC).
   - `src/unlock.cpp`: unlock-all hooks.
   - `src/image.cpp`: photo decoding, crop/zoom/rotate, shape mask and outline (stb_image).
   - `src/photos.cpp`: saved photo icons (PNGs in the mod's save folder) and gamemode assignments.

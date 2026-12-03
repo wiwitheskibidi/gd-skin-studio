@@ -1,5 +1,7 @@
 #include "image.hpp"
 
+#include <Geode/utils/file.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -117,7 +119,7 @@ namespace skins {
         }
     }
 
-    Result<Pixels> decodeImage(std::filesystem::path const& path, int maxSide) {
+    Result<Pixels> decodeImage(Path const& path, int maxSide) {
         auto read = file::readBinary(path);
         if (read.isErr()) {
             return Err(fmt::format("Couldn't open the file: {}", read.unwrapErr()));
@@ -208,7 +210,7 @@ namespace skins {
         return out;
     }
 
-    Result<> savePng(Pixels const& img, std::filesystem::path const& path) {
+    Result<> savePng(Pixels const& img, Path const& path) {
         std::vector<uint8_t> png;
         auto write = [](void* ctx, void* data, int size) {
             auto out = static_cast<std::vector<uint8_t>*>(ctx);
@@ -218,7 +220,10 @@ namespace skins {
         if (!stbi_write_png_to_func(write, &png, img.width, img.height, 4, img.rgba.data(), img.width * 4)) {
             return Err(std::string("Couldn't encode the PNG"));
         }
-        return file::writeBinary(path, png);
+        // Geode v6 reports file errors as FileError, v5 as text; turn both into text
+        auto written = file::writeBinary(path, png);
+        if (written.isErr()) return Err(fmt::format("{}", written.unwrapErr()));
+        return Ok();
     }
 
     PixelTexture* PixelTexture::create(Pixels px) {

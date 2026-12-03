@@ -372,9 +372,14 @@ protected:
                 FLAlertLayer::create("Can't use this photo", image.unwrapErr(), "OK")->show();
                 return;
             }
+#ifdef SKINS_GEODE_V6
+            auto name = std::string(path->stem().value_or("Photo"));
+#else
+            auto name = utils::string::pathToString(path->stem());
+#endif
             Ref<PhotoIconsPopup> self = this;
             auto editor = PhotoEditorPopup::create(
-                std::move(image).unwrap(), m_mode, utils::string::pathToString(path->stem()), [self] { self->changed(); }
+                std::move(image).unwrap(), m_mode, name, [self] { self->changed(); }
             );
             if (editor) editor->show();
         });

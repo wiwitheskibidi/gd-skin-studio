@@ -2,9 +2,8 @@
 
 // Turning a photo into a square icon: decode, crop/zoom/rotate, mask, outline, save as PNG.
 
-#include <Geode/Geode.hpp>
+#include "compat.hpp"
 #include <cstdint>
-#include <filesystem>
 #include <vector>
 
 namespace skins {
@@ -31,9 +30,9 @@ namespace skins {
     constexpr int ICON_SIZE = 128;
 
     // Reads a PNG, JPEG, BMP or GIF and shrinks it to at most `maxSide` pixels on its long side.
-    geode::Result<Pixels> decodeImage(std::filesystem::path const& path, int maxSide = 768);
+    geode::Result<Pixels> decodeImage(Path const& path, int maxSide = 768);
     Pixels renderIcon(Pixels const& src, IconEdit const& edit, int size = ICON_SIZE);
-    geode::Result<> savePng(Pixels const& img, std::filesystem::path const& path);
+    geode::Result<> savePng(Pixels const& img, Path const& path);
 
     // A texture built from our own pixels. On Android the engine rebuilds textures from this
     // pixel pointer after the GL context is lost, so the pixels live exactly as long as the texture.

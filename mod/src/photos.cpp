@@ -1,5 +1,6 @@
 #include "photos.hpp"
 
+#include <Geode/utils/file.hpp>
 #include <algorithm>
 #include <cctype>
 #include <unordered_map>
@@ -59,11 +60,54 @@ namespace skins {
         return info ? fmt::format(fmt::runtime(info->frame), id) : std::string();
     }
 
-    std::filesystem::path photoDir() {
+#ifdef SKINS_GEODE_V6
+    Path photoDir() {
+        auto dir = Mod::get()->getSaveDir() / "photo-icons";
+        (void)asp::fs::createDirAll(dir);
+        return dir;
+    }
+
+    namespace {
+        bool fileExists(Path const& path) {
+            return asp::fs::exists(path);
+        }
+
+        void removeFile(Path const& path) {
+            (void)asp::fs::removeFile(path);
+        }
+    }
+
+    std::vector<std::string> listPhotos() {
+        std::vector<std::pair<asp::SystemTime, std::string>> found;
+        auto entries = file::readDirectory(photoDir());
+        if (entries.isOk()) {
+            for (auto& path : std::move(entries).unwrap()) {
+                if (path.extension().value_or("") != "png") continue;
+                auto meta = asp::fs::metadata(path);
+                if (meta.isErr()) continue;
+                auto info = std::move(meta).unwrap();
+                if (!info.isFile()) continue;
+                found.emplace_back(info.modifiedAt.value_or(asp::SystemTime{}), std::string(path.stem().value_or("")));
+            }
+        }
+#else
+    Path photoDir() {
         auto dir = Mod::get()->getSaveDir() / "photo-icons";
         std::error_code ec;
         std::filesystem::create_directories(dir, ec);
         return dir;
+    }
+
+    namespace {
+        bool fileExists(Path const& path) {
+            std::error_code ec;
+            return std::filesystem::exists(path, ec);
+        }
+
+        void removeFile(Path const& path) {
+            std::error_code ec;
+            std::filesystem::remove(path, ec);
+        }
     }
 
     std::vector<std::string> listPhotos() {
@@ -73,6 +117,7 @@ namespace skins {
             if (!entry.is_regular_file(ec) || entry.path().extension() != ".png") continue;
             found.emplace_back(entry.last_write_time(ec), entry.path().stem().string());
         }
+#endif
         std::sort(found.begin(), found.end(), [](auto const& a, auto const& b) { return a.first > b.first; });
 
         std::vector<std::string> ids;
@@ -93,8 +138,7 @@ namespace skins {
 
         auto dir = photoDir();
         std::string id = clean;
-        std::error_code ec;
-        for (int i = 2; std::filesystem::exists(dir / (id + ".png"), ec); ++i) {
+        for (int i = 2; fileExists(dir / (id + ".png")); ++i) {
             id = fmt::format("{} {}", clean, i);
         }
 
@@ -105,8 +149,7 @@ namespace skins {
     }
 
     void deletePhoto(std::string const& id) {
-        std::error_code ec;
-        std::filesystem::remove(photoDir() / (id + ".png"), ec);
+        removeFile(photoDir() / (id + ".png"));
         g_textures.erase(id);
         for (auto& mode : MODES) {
             if (assignedPhoto(mode.type) == id) assignPhoto(mode.type, "");

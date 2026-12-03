@@ -16,7 +16,7 @@ namespace skins {
     // Sprite frame GD shows on the main layer of an icon, e.g. "player_12_001.png".
     std::string mainFrameName(IconType mode, int id);
 
-    std::filesystem::path photoDir();
+    Path photoDir();
     // File names (without .png) of saved photo icons, newest first.
     std::vector<std::string> listPhotos();
     geode::Result<std::string> addPhoto(Pixels const& icon, std::string const& name);
