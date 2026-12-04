@@ -33,7 +33,17 @@ namespace skins {
     // Photo to draw for this gamemode right now, or "" for the normal icon.
     std::string activePhoto(IconType mode);
 
-    // The photo as it looks on this gamemode (Gamemode-shaped photos change shape per gamemode).
+    struct PhotoArt {
+        cocos2d::CCTexture2D* texture = nullptr;
+        // When the photo is cut to the exact outline of an icon: how big to draw it, in that icon
+        // sprite's own units (see skins::Silhouette). 0 = as big as the sprite (robots and
+        // spiders: as big as the cube).
+        float side = 0.f;
+    };
+
+    // The photo as it looks on icon `iconId` of this gamemode (0 = the one you have equipped).
+    // A Gamemode-shaped photo is cut to that icon's exact outline.
+    PhotoArt photoArt(std::string const& id, IconType mode, int iconId = 0);
     cocos2d::CCTexture2D* photoTexture(std::string const& id, IconType mode);
 
     // Writes the mod's saved choices to disk right away, so they survive the app being closed

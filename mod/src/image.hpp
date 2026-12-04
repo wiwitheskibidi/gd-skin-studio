@@ -54,9 +54,22 @@ namespace skins {
     // Size of a saved icon in pixels (GD's high-quality icons are about this big).
     constexpr int ICON_SIZE = 128;
 
+    // A cut-out traced from a picture, size×size: how much of each pixel is inside it (0..1), and
+    // how deep inside each pixel is (pixels to the nearest outside one), for drawing the outline.
+    struct Mask {
+        int size = 0;
+        std::vector<float> cover;
+        std::vector<float> depth;
+    };
+
+    // Traces the alpha of the square `side` pixels wide centred on (cx, cy) in `img`, scaled to
+    // size×size. Anything past the edges of `img` counts as outside.
+    Mask maskFromAlpha(Pixels const& img, float cx, float cy, float side, int size = ICON_SIZE);
+
     // Reads a PNG, JPEG, BMP or GIF and shrinks it to at most `maxSide` pixels on its long side.
     geode::Result<Pixels> decodeImage(Path const& path, int maxSide = 768);
-    Pixels renderIcon(Pixels const& src, IconEdit const& edit, int size = ICON_SIZE);
+    // Crops the photo as `edit` says and cuts it to `edit.shape`, or to `mask` when one is given.
+    Pixels renderIcon(Pixels const& src, IconEdit const& edit, int size = ICON_SIZE, Mask const* mask = nullptr);
     geode::Result<> savePng(Pixels const& img, Path const& path);
 
     // A texture built from our own pixels. On Android the engine rebuilds textures from this

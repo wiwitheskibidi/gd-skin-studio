@@ -217,6 +217,11 @@ namespace skins {
             return shapeDistance(shape, px / half, -py / half) * half;
         }
 
+        // Width of the black outline, in pixels, on an icon `size` pixels wide.
+        float outlineWidth(int size) {
+            return size * 0.055f;
+        }
+
         struct ShapeInfo {
             Shape shape;
             char const* name;
@@ -274,9 +279,60 @@ namespace skins {
         return Ok(std::move(px));
     }
 
-    Pixels renderIcon(Pixels const& src, IconEdit const& edit, int size) {
+    Mask maskFromAlpha(Pixels const& img, float cx, float cy, float side, int size) {
+        Mask out;
+        if (size <= 0 || side <= 0.f || img.width <= 0 || img.height <= 0) return out;
+        out.size = size;
+        size_t count = size_t(size) * size;
+        out.cover.assign(count, 0.f);
+        out.depth.assign(count, 0.f);
+
+        // each mask pixel averages a grid of points over the picture pixels it covers
+        float step = side / size;
+        float left = cx - side / 2.f, top = cy - side / 2.f;
+        int taps = std::clamp(int(std::ceil(step)) * 2, 2, 12);
+        for (int y = 0; y < size; ++y) {
+            for (int x = 0; x < size; ++x) {
+                int sum = 0;
+                for (int ty = 0; ty < taps; ++ty) {
+                    int sy = int(std::floor(top + (y + (ty + 0.5f) / taps) * step));
+                    if (sy < 0 || sy >= img.height) continue;
+                    for (int tx = 0; tx < taps; ++tx) {
+                        int sx = int(std::floor(left + (x + (tx + 0.5f) / taps) * step));
+                        if (sx < 0 || sx >= img.width) continue;
+                        sum += img.rgba[(size_t(sy) * img.width + sx) * 4 + 3];
+                    }
+                }
+                out.cover[size_t(y) * size + x] = sum / (255.f * taps * taps);
+            }
+        }
+
+        // how deep each inside pixel is, only as far as an outline needs
+        int reach = int(std::ceil(outlineWidth(size))) + 2;
+        auto outside = [&](int x, int y) {
+            return x < 0 || y < 0 || x >= size || y >= size || out.cover[size_t(y) * size + x] < 0.5f;
+        };
+        for (int y = 0; y < size; ++y) {
+            for (int x = 0; x < size; ++x) {
+                if (outside(x, y)) continue;
+                int best = reach * reach;
+                for (int dy = -reach; dy <= reach; ++dy) {
+                    for (int dx = -reach; dx <= reach; ++dx) {
+                        int dist = dx * dx + dy * dy;
+                        if (dist < best && outside(x + dx, y + dy)) best = dist;
+                    }
+                }
+                // from this pixel's centre to the edge of the nearest outside pixel
+                out.depth[size_t(y) * size + x] = std::sqrt(float(best)) - 0.5f;
+            }
+        }
+        return out;
+    }
+
+    Pixels renderIcon(Pixels const& src, IconEdit const& edit, int size, Mask const* mask) {
         Pixels out{size, size, std::vector<uint8_t>(size_t(size) * size * 4, 0)};
         if (src.width <= 0 || src.height <= 0 || size <= 0) return out;
+        if (mask && (mask->size != size || mask->cover.size() < size_t(size) * size)) mask = nullptr;
 
         int rot = ((edit.rotation % 4) + 4) % 4;
         float W = float(src.width), H = float(src.height);
@@ -290,12 +346,21 @@ namespace skins {
         // enough samples per output pixel to average the photo pixels it covers
         int taps = std::clamp(int(std::ceil(side / size)), 1, 6);
         float half = size / 2.f;
-        float border = edit.outline ? size * 0.055f : 0.f;
+        float border = edit.outline ? outlineWidth(size) : 0.f;
 
         for (int y = 0; y < size; ++y) {
             for (int x = 0; x < size; ++x) {
-                float d = insideDistance(edit.shape, x + 0.5f - half, y + 0.5f - half, half);
-                float cover = std::clamp(d + 0.5f, 0.f, 1.f);
+                // d: how far inside the edge this pixel is
+                float d, cover;
+                if (mask) {
+                    size_t i = size_t(y) * size + x;
+                    cover = mask->cover[i];
+                    d = mask->depth[i];
+                }
+                else {
+                    d = insideDistance(edit.shape, x + 0.5f - half, y + 0.5f - half, half);
+                    cover = std::clamp(d + 0.5f, 0.f, 1.f);
+                }
                 if (cover <= 0.f) continue;
 
                 Sample s;

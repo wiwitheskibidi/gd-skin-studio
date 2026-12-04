@@ -41,10 +41,12 @@ namespace {
             node->setVisible(false);
         }
 
-        void apply(CCSprite* sprite, std::initializer_list<CCNode*> extras, CCTexture2D* tex) {
+        void apply(CCSprite* sprite, std::initializer_list<CCNode*> extras, skins::PhotoArt const& art) {
+            auto tex = art.texture;
             if (!sprite || !tex || sprite->getBatchNode()) return;
             auto size = sprite->getContentSize();
-            float side = std::max(size.width, size.height);
+            // a photo cut to the icon's exact outline knows its own size; others fill the sprite
+            float side = art.side > 0.f ? art.side : std::max(size.width, size.height);
             if (side <= 0.f) return;
 
             target = sprite;
@@ -103,37 +105,76 @@ namespace {
     }
 
     // Robots and spiders are many animated parts in a sprite batch, and a batch can't draw a
-    // sprite with another texture. So the robot or spider is hidden and the photo goes next to
-    // it, centred on the player and as big as the cube.
+    // sprite with another texture. So the robot or spider is hidden and the photo goes next to it.
     struct StandIn {
         Ref<CCSprite> body;
         bool wasVisible = false;
         Ref<CCSprite> photo;
+        float side = 0.f;  // set when the photo is lined up with the robot's own outline
 
         bool active() const {
             return photo.data() != nullptr;
         }
 
-        void apply(CCSprite* replaced, CCPoint worldCentre, float worldSide, CCTexture2D* tex) {
-            if (!replaced || !tex || worldSide <= 0.f) return;
+        // Hides `replaced` and adds the photo next to it; the photo's parent, or null.
+        CCNode* attach(CCSprite* replaced, CCTexture2D* tex) {
+            if (!replaced || !tex) return nullptr;
             CCNode* sibling = replaced;
             if (auto batch = replaced->getBatchNode()) sibling = batch;
             auto parent = sibling->getParent();
-            if (!parent) return;
-            float scale = worldScale(parent);
-            if (scale <= 0.f) return;
+            if (!parent) return nullptr;
 
             body = replaced;
             wasVisible = replaced->isVisible();
             replaced->setVisible(false);
 
             auto spr = CCSprite::createWithTexture(tex);
-            spr->setScale(worldSide / scale / spr->getContentSize().width);
-            spr->setPosition(parent->convertToNodeSpace(worldCentre));
             spr->setOpacity(replaced->getOpacity());
             spr->setID("photo-icon"_spr);
             parent->addChild(spr, sibling->getZOrder() + 1);
             photo = spr;
+            side = 0.f;
+            return parent;
+        }
+
+        // Centred on the player and as big as the cube (photos cut to a plain shape).
+        void apply(CCSprite* replaced, CCPoint worldCentre, float worldSide, CCTexture2D* tex) {
+            if (worldSide <= 0.f) return;
+            auto parent = this->attach(replaced, tex);
+            if (!parent) return;
+            float scale = worldScale(parent);
+            if (scale <= 0.f) {
+                this->undo();
+                return;
+            }
+            photo->setScale(worldSide / scale / photo->getContentSize().width);
+            photo->setPosition(parent->convertToNodeSpace(worldCentre));
+        }
+
+        // Exactly over the robot or spider, `localSide` of its own units across (photos cut to its
+        // exact outline).
+        void applyExact(CCSprite* replaced, float localSide, CCTexture2D* tex) {
+            if (localSide <= 0.f || !this->attach(replaced, tex)) return;
+            side = localSide;
+            this->follow();
+        }
+
+        // GD moves, flips and turns the robot as you play; the photo copies it.
+        void follow() {
+            if (!photo || !body || side <= 0.f) return;
+            auto parent = photo->getParent();
+            if (!parent) return;
+            // from the robot's own units to the photo's parent's
+            auto t = CCAffineTransformConcat(body->nodeToWorldTransform(), parent->worldToNodeTransform());
+            float sx = std::hypot(t.a, t.b);
+            if (sx <= 0.f) return;
+            float sy = (t.a * t.d - t.b * t.c) / sx;  // negative when flipped
+            auto size = body->getContentSize();
+            float k = side / photo->getContentSize().width;
+            photo->setPosition(CCPointApplyAffineTransform(CCPoint(size.width / 2.f, size.height / 2.f), t));
+            photo->setRotation(-std::atan2(t.b, t.a) * 180.f / 3.14159265f);
+            photo->setScaleX(sx * k);
+            photo->setScaleY(sy * k);
         }
 
         void undo() {
@@ -141,6 +182,7 @@ namespace {
             if (body) body->setVisible(wasVisible);
             photo = nullptr;
             body = nullptr;
+            side = 0.f;
         }
     };
 
@@ -197,8 +239,6 @@ class $modify(PhotoPlayerObject, PlayerObject) {
             if (isPartsMode(mode)) continue;
             auto photo = skins::activePhoto(mode);
             if (photo.empty()) continue;
-            auto tex = skins::photoTexture(photo, mode);
-            if (!tex) continue;
 
             // The icon GD last drew for this gamemode. When a level starts GD builds the player
             // straight from your icon kit choice without going through the update functions,
@@ -211,16 +251,20 @@ class $modify(PhotoPlayerObject, PlayerObject) {
                 auto frame = findFrame(mode, id);
                 if (!frame) continue;
 
-                if (!f->icon.active() && m_iconSprite && m_iconSprite->isFrameDisplayed(frame)) {
-                    f->icon.apply(m_iconSprite, {m_iconSpriteSecondary, m_iconSpriteWhitener, m_iconGlow}, tex);
-                }
-                else if (!f->vehicle.active() && m_vehicleSprite && m_vehicleSprite->isFrameDisplayed(frame)) {
-                    f->vehicle.apply(
-                        m_vehicleSprite, {m_vehicleSpriteSecondary, m_birdVehicle, m_vehicleSpriteWhitener, m_vehicleGlow}, tex
-                    );
+                bool onIcon = !f->icon.active() && m_iconSprite && m_iconSprite->isFrameDisplayed(frame);
+                bool onVehicle = !onIcon && !f->vehicle.active() && m_vehicleSprite && m_vehicleSprite->isFrameDisplayed(frame);
+                if (!onIcon && !onVehicle) continue;
+
+                // cut to the outline of the icon actually showing
+                auto art = skins::photoArt(photo, mode, id);
+                if (!art.texture) break;
+                if (onIcon) {
+                    f->icon.apply(m_iconSprite, {m_iconSpriteSecondary, m_iconSpriteWhitener, m_iconGlow}, art);
                 }
                 else {
-                    continue;
+                    f->vehicle.apply(
+                        m_vehicleSprite, {m_vehicleSpriteSecondary, m_birdVehicle, m_vehicleSpriteWhitener, m_vehicleGlow}, art
+                    );
                 }
                 this->logShown(photo, mode);
                 break;
@@ -236,11 +280,35 @@ class $modify(PhotoPlayerObject, PlayerObject) {
         if (f->parts.active() || !body || !body->isVisible() || (batch && !batch->isVisible())) return;
         auto photo = skins::activePhoto(mode);
         if (photo.empty()) return;
-        auto tex = skins::photoTexture(photo, mode);
-        if (!tex) return;
-        auto centre = this->convertToWorldSpace(this->getAnchorPointInPoints());
-        f->parts.apply(body, centre, photoWorldSide(m_iconSprite, body), tex);
+        int id = GameManager::sharedState()->activeIconForType(mode);
+        if (auto it = f->ids.find(int(mode)); it != f->ids.end()) id = it->second;
+        auto art = skins::photoArt(photo, mode, id);
+        if (!art.texture) return;
+        if (art.side > 0.f) {
+            f->parts.applyExact(body, art.side, art.texture);
+        }
+        else {
+            auto centre = this->convertToWorldSpace(this->getAnchorPointInPoints());
+            f->parts.apply(body, centre, photoWorldSide(m_iconSprite, body), art.texture);
+        }
         if (f->parts.active()) this->logShown(photo, mode);
+    }
+
+    // Traces the outline of each icon you have a Gamemode photo for, so switching gamemodes
+    // mid-level doesn't have to.
+    void prepareOutlines() {
+        auto gm = GameManager::sharedState();
+        for (auto mode : skins::photoModes()) {
+            auto photo = skins::activePhoto(mode);
+            if (!photo.empty()) skins::photoArt(photo, mode, gm->activeIconForType(mode));
+        }
+    }
+
+    // keeps the robot or spider photo lined up as GD moves and flips it
+    void update(float dt) {
+        PlayerObject::update(dt);
+        auto f = m_fields.self();
+        if (f->parts.active()) f->parts.follow();
     }
 
     void logShown(std::string const& photo, IconType mode) {
@@ -258,6 +326,7 @@ class $modify(PhotoPlayerObject, PlayerObject) {
         if (!f->ids.contains(int(IconType::Cube))) f->ids[int(IconType::Cube)] = player;
         if (!f->ids.contains(int(IconType::Ship))) f->ids[int(IconType::Ship)] = ship;
         f->ready = true;
+        if (this->isLocalPlayer()) this->prepareOutlines();
         this->beginDraw();
         this->endDraw();
         return true;
@@ -304,12 +373,14 @@ class $modify(PhotoPlayerObject, PlayerObject) {
 
     void createRobot(int frame) {
         this->beginDraw();
+        m_fields->ids[int(IconType::Robot)] = frame;
         PlayerObject::createRobot(frame);
         this->endDraw();
     }
 
     void createSpider(int frame) {
         this->beginDraw();
+        m_fields->ids[int(IconType::Spider)] = frame;
         PlayerObject::createSpider(frame);
         this->endDraw();
     }
@@ -448,8 +519,6 @@ class $modify(PhotoSimplePlayer, SimplePlayer) {
         if (!f->enabled || f->id < 0 || !m_firstLayer) return;
         auto photo = skins::activePhoto(f->type);
         if (photo.empty()) return;
-        auto tex = skins::photoTexture(photo, f->type);
-        if (!tex) return;
 
         if (isPartsMode(f->type)) {
             CCSprite* body = f->type == IconType::Robot ? static_cast<CCSprite*>(m_robotSprite) : m_spiderSprite;
@@ -458,10 +527,16 @@ class $modify(PhotoSimplePlayer, SimplePlayer) {
                 return;
             }
             f->retries = 0;
+            auto art = skins::photoArt(photo, f->type, f->id);
+            if (!art.texture) return;
+            if (art.side > 0.f) {
+                f->parts.applyExact(body, art.side, art.texture);
+                return;
+            }
             auto centre = m_firstLayer->getParent()
                 ? m_firstLayer->getParent()->convertToWorldSpace(m_firstLayer->getPosition())
                 : this->convertToWorldSpace(this->getAnchorPointInPoints());
-            f->parts.apply(body, centre, photoWorldSide(m_firstLayer, body), tex);
+            f->parts.apply(body, centre, photoWorldSide(m_firstLayer, body), art.texture);
             return;
         }
 
@@ -472,7 +547,9 @@ class $modify(PhotoSimplePlayer, SimplePlayer) {
             return;
         }
         f->retries = 0;
-        f->state.apply(m_firstLayer, {m_secondLayer, m_birdDome, m_outlineSprite, m_detailSprite}, tex);
+        auto art = skins::photoArt(photo, f->type, f->id);
+        if (!art.texture) return;
+        f->state.apply(m_firstLayer, {m_secondLayer, m_birdDome, m_outlineSprite, m_detailSprite}, art);
     }
 
     // GD loads icon kit icons in the background; try again once this one has arrived

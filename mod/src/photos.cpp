@@ -1,4 +1,5 @@
 #include "photos.hpp"
+#include "silhouette.hpp"
 
 #include <Geode/utils/file.hpp>
 #include <algorithm>
@@ -50,9 +51,14 @@ namespace skins {
             return fmt::format("outline-{}", id);
         }
 
-        // Loaded photo textures, by photo (and shape, for Gamemode photos); a null entry means
-        // the file couldn't be read.
-        std::unordered_map<std::string, Ref<CCTexture2D>> g_textures;
+        struct LoadedPhoto {
+            Ref<CCTexture2D> texture;
+            float side = 0.f;
+        };
+
+        // Loaded photos, by photo (and gamemode and icon, for Gamemode photos); a null texture
+        // means the file couldn't be read.
+        std::unordered_map<std::string, LoadedPhoto> g_textures;
 
         void forgetTextures(std::string const& id) {
             std::erase_if(g_textures, [&](auto const& entry) {
@@ -218,13 +224,24 @@ namespace skins {
         return assignedPhoto(mode);
     }
 
-    CCTexture2D* photoTexture(std::string const& id, IconType mode) {
-        if (id.empty()) return nullptr;
+    PhotoArt photoArt(std::string const& id, IconType mode, int iconId) {
+        if (id.empty()) return {};
         bool byMode = Mod::get()->getSavedValue<std::string>(shapeKey(id), "") == shapeName(Shape::Gamemode);
-        auto shape = shapeForMode(mode);
-        // photo names can't contain "|" (see addPhoto)
-        auto key = byMode ? fmt::format("{}|{}", id, shapeName(shape)) : id;
-        if (auto it = g_textures.find(key); it != g_textures.end()) return it->second;
+
+        // A Gamemode photo takes the exact outline of the icon, or the gamemode's plain shape if
+        // the icon couldn't be traced. Photo names can't contain "|" (see addPhoto).
+        std::shared_ptr<Silhouette const> outline;
+        std::string key = id;
+        if (byMode) {
+            if (iconId <= 0) iconId = GameManager::sharedState()->activeIconForType(mode);
+            outline = iconSilhouette(mode, iconId);
+            key = outline
+                ? fmt::format("{}|{}|{}", id, int(mode), iconId)
+                : fmt::format("{}|{}", id, shapeName(shapeForMode(mode)));
+        }
+        if (auto it = g_textures.find(key); it != g_textures.end()) {
+            return {it->second.texture.data(), it->second.side};
+        }
 
         CCTexture2D* tex = nullptr;
         auto img = decodeImage(photoDir() / (id + ".png"), ICON_SIZE * 2);
@@ -232,16 +249,21 @@ namespace skins {
             auto px = std::move(img).unwrap();
             if (byMode) {
                 IconEdit edit;
-                edit.shape = shape;
+                edit.shape = shapeForMode(mode);
                 edit.outline = Mod::get()->getSavedValue<bool>(outlineKey(id), true);
-                px = renderIcon(px, edit);
+                px = renderIcon(px, edit, ICON_SIZE, outline ? &outline->mask : nullptr);
             }
             tex = PixelTexture::create(std::move(px));
         }
         else {
             log::warn("Photo icon \"{}\" couldn't be loaded: {}", id, img.unwrapErr());
         }
-        g_textures[key] = tex;
-        return tex;
+        float side = outline && tex ? outline->side : 0.f;
+        g_textures[key] = LoadedPhoto{Ref<CCTexture2D>(tex), side};
+        return {tex, side};
+    }
+
+    CCTexture2D* photoTexture(std::string const& id, IconType mode) {
+        return photoArt(id, mode).texture;
     }
 }

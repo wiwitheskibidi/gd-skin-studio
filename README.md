@@ -13,11 +13,12 @@ launcher forked from the open-source Geode launcher) and for PC (Steam).
   editor and the icon kit preview, for every gamemode (cube, ship, ball, UFO,
   wave, robot, spider, swing, jetpack). Robots and spiders are hidden and the
   photo stands in for them.
-- **Shapes**: the default, **Gamemode**, cuts the photo to the shape of the
-  gamemode it's showing as (arrow for wave, ship, saucer for UFO, circle for
-  ball, legs for robot and spider, diamond for swing, capsule for jetpack), so
-  one photo on several gamemodes still tells you which one you're in. Or pick
-  a fixed shape: rounded, square, circle, arrow, ship, UFO, diamond, capsule,
+- **Shapes**: the default, **Gamemode**, cuts the photo to the exact outline,
+  pixel for pixel, of the icon you have equipped for the gamemode it's showing
+  as (traced off screen from the game's own sprites, holes included), so one
+  photo on several gamemodes still tells you which one you're in. If an icon
+  can't be traced it falls back to a plain shape for that gamemode. Or pick a
+  fixed shape: rounded, square, circle, arrow, ship, UFO, diamond, capsule,
   robot, spider, hexagon, star or heart.
   Photo icons only show on your screen; other players see your normal icon.
 
@@ -56,6 +57,7 @@ folder and settings.
   - `src/unlock.cpp`: unlock-all hooks.
   - `src/image.cpp`: photo decoding, crop/zoom/rotate, shape mask and outline (stb_image).
   - `src/photos.cpp`: saved photo icons (PNGs in the mod's save folder) and gamemode assignments.
+  - `src/silhouette.cpp`: traces the exact outline of an icon (drawn into a render texture and read back).
   - `src/apply.cpp`: draws photos on your player and the icon kit preview.
   - `src/ui.cpp`: the Photos button, photo manager and editor.
 - `app/`: the Android launcher. Changes from upstream: app name, package id

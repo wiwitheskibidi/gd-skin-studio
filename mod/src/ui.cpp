@@ -1,6 +1,7 @@
 // The "Photos" button in the icon kit, the photo icon manager, and the photo editor.
 
 #include "photos.hpp"
+#include "silhouette.hpp"
 
 #include <Geode/modify/GJGarageLayer.hpp>
 #include <Geode/ui/TextInput.hpp>
@@ -16,6 +17,8 @@ protected:
     skins::Pixels m_source;
     skins::IconEdit m_edit;
     IconType m_mode = IconType::Cube;
+    // exact outline of your equipped icon for this gamemode, for the Gamemode shape
+    std::shared_ptr<skins::Silhouette const> m_outline;
     std::function<void()> m_onSaved;
     CCSprite* m_preview = nullptr;
     TextInput* m_name = nullptr;
@@ -45,6 +48,7 @@ protected:
         m_source = std::move(source);
         m_mode = mode;
         m_onSaved = std::move(onSaved);
+        m_outline = skins::iconSilhouette(mode, GameManager::sharedState()->activeIconForType(mode));
         this->setTitle(fmt::format("New {} photo icon", skins::modeName(mode)));
 
         // preview on the left
@@ -117,10 +121,11 @@ protected:
 
     void render() {
         m_dirty = false;
-        // "Gamemode" previews as the gamemode this photo is being made for
+        // "Gamemode" previews cut to your equipped icon of the gamemode this photo is being made for
         auto edit = m_edit;
         edit.shape = skins::resolveShape(m_edit.shape, m_mode);
-        auto tex = skins::PixelTexture::create(skins::renderIcon(m_source, edit));
+        auto mask = m_edit.shape == skins::Shape::Gamemode && m_outline ? &m_outline->mask : nullptr;
+        auto tex = skins::PixelTexture::create(skins::renderIcon(m_source, edit, skins::ICON_SIZE, mask));
         if (!tex) return;
         if (m_preview) m_preview->removeFromParent();
         m_preview = CCSprite::createWithTexture(tex);
@@ -152,7 +157,7 @@ protected:
         auto id = std::move(saved).unwrap();
         skins::assignPhoto(m_mode, id);
         auto message = m_edit.shape == skins::Shape::Gamemode
-            ? fmt::format("\"{}\" is now your {}. It takes each gamemode's shape.", id, skins::modeName(m_mode))
+            ? fmt::format("\"{}\" is now your {}. It takes the exact shape of your icon in each gamemode.", id, skins::modeName(m_mode))
             : fmt::format("\"{}\" is now your {}", id, skins::modeName(m_mode));
         Notification::create(message, NotificationIcon::Success)->show();
         if (m_onSaved) m_onSaved();
