@@ -22,7 +22,7 @@ else()
 endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-project(GDSkinStudio VERSION 1.1.1)
+project(GDSkinStudio VERSION 1.2.0)
 
 file(GLOB SOURCES CONFIGURE_DEPENDS src/*.cpp)
 add_library(${PROJECT_NAME} SHARED ${SOURCES})

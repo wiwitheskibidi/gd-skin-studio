@@ -9,17 +9,23 @@
 class SimplePlayer;
 
 namespace skins {
-    // Gamemodes a photo can stand in for. Robot and spider are animated multi-part
-    // sprites, so they keep their normal icons.
+    // Gamemodes a photo can stand in for.
     std::vector<IconType> const& photoModes();
     char const* modeName(IconType mode);
     // Sprite frame GD shows on the main layer of an icon, e.g. "player_12_001.png".
+    // Robots and spiders are built from many parts, so theirs is only the first part.
     std::string mainFrameName(IconType mode, int id);
+    // Shape a "Gamemode" photo takes when it shows as this gamemode.
+    Shape shapeForMode(IconType mode);
+    // The shape actually drawn for `shape` on this gamemode.
+    Shape resolveShape(Shape shape, IconType mode);
 
     Path photoDir();
     // File names (without .png) of saved photo icons, newest first.
     std::vector<std::string> listPhotos();
-    geode::Result<std::string> addPhoto(Pixels const& icon, std::string const& name);
+    // Crops `source` as `edit` says and saves it. A Gamemode-shaped photo is saved as a plain
+    // square and gets its shape when it's shown; any other shape is saved already cut out.
+    geode::Result<std::string> addPhoto(Pixels const& source, IconEdit const& edit, std::string const& name);
     void deletePhoto(std::string const& id);
 
     std::string assignedPhoto(IconType mode);
@@ -27,7 +33,8 @@ namespace skins {
     // Photo to draw for this gamemode right now, or "" for the normal icon.
     std::string activePhoto(IconType mode);
 
-    cocos2d::CCTexture2D* photoTexture(std::string const& id);
+    // The photo as it looks on this gamemode (Gamemode-shaped photos change shape per gamemode).
+    cocos2d::CCTexture2D* photoTexture(std::string const& id, IconType mode);
 
     // Writes the mod's saved choices to disk right away, so they survive the app being closed
     // before GD gets to save.

@@ -9,6 +9,8 @@
 #include <Geode/modify/PlayerObject.hpp>
 #include <Geode/modify/SimplePlayer.hpp>
 #include <algorithm>
+#include <cmath>
+#include <string>
 #include <unordered_map>
 
 using namespace geode::prelude;
@@ -85,10 +87,71 @@ namespace {
         }
     };
 
+    float worldScale(CCNode* node) {
+        auto t = node->nodeToWorldTransform();
+        return std::sqrt(t.a * t.a + t.b * t.b);
+    }
+
+    // How big a photo should be on screen: the size of the cube (`cube`), checked against
+    // a block-sized icon on `body` in case GD has shrunk or hidden the cube some odd way.
+    float photoWorldSide(CCSprite* cube, CCNode* body) {
+        float expected = 30.f * worldScale(body);
+        if (!cube) return expected;
+        auto size = cube->getContentSize();
+        float side = std::max(size.width, size.height) * worldScale(cube);
+        return side < expected * 0.6f || side > expected * 1.6f ? expected : side;
+    }
+
+    // Robots and spiders are many animated parts in a sprite batch, and a batch can't draw a
+    // sprite with another texture. So the robot or spider is hidden and the photo goes next to
+    // it, centred on the player and as big as the cube.
+    struct StandIn {
+        Ref<CCSprite> body;
+        bool wasVisible = false;
+        Ref<CCSprite> photo;
+
+        bool active() const {
+            return photo.data() != nullptr;
+        }
+
+        void apply(CCSprite* replaced, CCPoint worldCentre, float worldSide, CCTexture2D* tex) {
+            if (!replaced || !tex || worldSide <= 0.f) return;
+            CCNode* sibling = replaced;
+            if (auto batch = replaced->getBatchNode()) sibling = batch;
+            auto parent = sibling->getParent();
+            if (!parent) return;
+            float scale = worldScale(parent);
+            if (scale <= 0.f) return;
+
+            body = replaced;
+            wasVisible = replaced->isVisible();
+            replaced->setVisible(false);
+
+            auto spr = CCSprite::createWithTexture(tex);
+            spr->setScale(worldSide / scale / spr->getContentSize().width);
+            spr->setPosition(parent->convertToNodeSpace(worldCentre));
+            spr->setOpacity(replaced->getOpacity());
+            spr->setID("photo-icon"_spr);
+            parent->addChild(spr, sibling->getZOrder() + 1);
+            photo = spr;
+        }
+
+        void undo() {
+            if (photo) photo->removeFromParent();
+            if (body) body->setVisible(wasVisible);
+            photo = nullptr;
+            body = nullptr;
+        }
+    };
+
     CCSpriteFrame* findFrame(IconType mode, int id) {
         auto name = skins::mainFrameName(mode, id);
         if (name.empty()) return nullptr;
         return CCSpriteFrameCache::sharedSpriteFrameCache()->spriteFrameByName(name.c_str());
+    }
+
+    bool isPartsMode(IconType mode) {
+        return mode == IconType::Robot || mode == IconType::Spider;
     }
 }
 
@@ -96,7 +159,9 @@ class $modify(PhotoPlayerObject, PlayerObject) {
     struct Fields {
         PhotoState icon;     // on m_iconSprite (cube, ball, wave, swing; the cube inside ships and UFOs)
         PhotoState vehicle;  // on m_vehicleSprite (ship, UFO, jetpack)
+        StandIn parts;       // in place of the robot or spider
         std::unordered_map<int, int> ids;  // last icon GD drew for each gamemode
+        std::string shown;   // last photo logged, so the log says it once rather than on every redraw
         int depth = 0;
         bool ready = false;
     };
@@ -114,6 +179,7 @@ class $modify(PhotoPlayerObject, PlayerObject) {
         if (f->depth++ == 0) {
             f->icon.undo();
             f->vehicle.undo();
+            f->parts.undo();
         }
     }
 
@@ -128,9 +194,10 @@ class $modify(PhotoPlayerObject, PlayerObject) {
 
         auto gm = GameManager::sharedState();
         for (auto mode : skins::photoModes()) {
+            if (isPartsMode(mode)) continue;
             auto photo = skins::activePhoto(mode);
             if (photo.empty()) continue;
-            auto tex = skins::photoTexture(photo);
+            auto tex = skins::photoTexture(photo, mode);
             if (!tex) continue;
 
             // The icon GD last drew for this gamemode. When a level starts GD builds the player
@@ -155,10 +222,33 @@ class $modify(PhotoPlayerObject, PlayerObject) {
                 else {
                     continue;
                 }
-                log::debug("Showing photo icon \"{}\" as your {}", photo, skins::modeName(mode));
+                this->logShown(photo, mode);
                 break;
             }
         }
+
+        if (m_isRobot) this->standIn(IconType::Robot, m_robotSprite, m_robotBatchNode);
+        else if (m_isSpider) this->standIn(IconType::Spider, m_spiderSprite, m_spiderBatchNode);
+    }
+
+    void standIn(IconType mode, CCSprite* body, CCNode* batch) {
+        auto f = m_fields.self();
+        if (f->parts.active() || !body || !body->isVisible() || (batch && !batch->isVisible())) return;
+        auto photo = skins::activePhoto(mode);
+        if (photo.empty()) return;
+        auto tex = skins::photoTexture(photo, mode);
+        if (!tex) return;
+        auto centre = this->convertToWorldSpace(this->getAnchorPointInPoints());
+        f->parts.apply(body, centre, photoWorldSide(m_iconSprite, body), tex);
+        if (f->parts.active()) this->logShown(photo, mode);
+    }
+
+    void logShown(std::string const& photo, IconType mode) {
+        auto f = m_fields.self();
+        auto what = fmt::format("{} as your {}", photo, skins::modeName(mode));
+        if (what == f->shown) return;
+        f->shown = what;
+        log::debug("Showing photo icon {}", what);
     }
 
     bool init(int player, int ship, GJBaseGameLayer* gameLayer, CCLayer* layer, bool playLayer) {
@@ -204,6 +294,31 @@ class $modify(PhotoPlayerObject, PlayerObject) {
         this->beginDraw();
         PlayerObject::toggleVisibility(visible);
         this->endDraw();
+    }
+
+    void playerDestroyed(bool noEffects) {
+        this->beginDraw();
+        PlayerObject::playerDestroyed(noEffects);
+        this->endDraw();
+    }
+
+    void createRobot(int frame) {
+        this->beginDraw();
+        PlayerObject::createRobot(frame);
+        this->endDraw();
+    }
+
+    void createSpider(int frame) {
+        this->beginDraw();
+        PlayerObject::createSpider(frame);
+        this->endDraw();
+    }
+
+    // fading the player (triggers, dying) fades the stand-in photo with it
+    void setOpacity(GLubyte opacity) {
+        PlayerObject::setOpacity(opacity);
+        auto f = m_fields.self();
+        if (f->parts.active()) f->parts.photo->setOpacity(opacity);
     }
 
     void copyAttributes(PlayerObject* other) {
@@ -320,6 +435,7 @@ class $modify(PhotoSimplePlayer, SimplePlayer) {
     struct Fields {
         bool enabled = false;
         PhotoState state;
+        StandIn parts;
         IconType type = IconType::Cube;
         int id = -1;
         int retries = 0;
@@ -328,20 +444,42 @@ class $modify(PhotoSimplePlayer, SimplePlayer) {
     void refreshPhoto() {
         auto f = m_fields.self();
         f->state.undo();
-        if (!f->enabled || f->id < 0) return;
+        f->parts.undo();
+        if (!f->enabled || f->id < 0 || !m_firstLayer) return;
         auto photo = skins::activePhoto(f->type);
-        if (photo.empty() || !m_firstLayer || !m_firstLayer->isVisible()) return;
+        if (photo.empty()) return;
+        auto tex = skins::photoTexture(photo, f->type);
+        if (!tex) return;
 
+        if (isPartsMode(f->type)) {
+            CCSprite* body = f->type == IconType::Robot ? static_cast<CCSprite*>(m_robotSprite) : m_spiderSprite;
+            if (!body || !body->isVisible()) {
+                this->retryPhoto();
+                return;
+            }
+            f->retries = 0;
+            auto centre = m_firstLayer->getParent()
+                ? m_firstLayer->getParent()->convertToWorldSpace(m_firstLayer->getPosition())
+                : this->convertToWorldSpace(this->getAnchorPointInPoints());
+            f->parts.apply(body, centre, photoWorldSide(m_firstLayer, body), tex);
+            return;
+        }
+
+        if (!m_firstLayer->isVisible()) return;
         auto frame = findFrame(f->type, f->id);
         if (!frame || !m_firstLayer->isFrameDisplayed(frame)) {
-            // GD loads icon kit icons in the background; try again once this one has arrived
-            if (f->retries++ < 30) {
-                this->scheduleOnce(schedule_selector(PhotoSimplePlayer::onRetryPhoto), 0.1f);
-            }
+            this->retryPhoto();
             return;
         }
         f->retries = 0;
-        f->state.apply(m_firstLayer, {m_secondLayer, m_birdDome, m_outlineSprite, m_detailSprite}, skins::photoTexture(photo));
+        f->state.apply(m_firstLayer, {m_secondLayer, m_birdDome, m_outlineSprite, m_detailSprite}, tex);
+    }
+
+    // GD loads icon kit icons in the background; try again once this one has arrived
+    void retryPhoto() {
+        if (m_fields->retries++ < 30) {
+            this->scheduleOnce(schedule_selector(PhotoSimplePlayer::onRetryPhoto), 0.1f);
+        }
     }
 
     void onRetryPhoto(float) {
@@ -351,6 +489,7 @@ class $modify(PhotoSimplePlayer, SimplePlayer) {
     void updatePlayerFrame(int id, IconType type) {
         auto f = m_fields.self();
         f->state.undo();
+        f->parts.undo();
         SimplePlayer::updatePlayerFrame(id, type);
         f->id = id;
         f->type = type;
@@ -369,7 +508,15 @@ namespace skins {
         if (f->id < 0 && player->m_firstLayer) {
             // drawn before we were watching: work out which of your icons it shows
             auto gm = GameManager::sharedState();
-            for (auto mode : photoModes()) {
+            if (player->m_robotSprite && player->m_robotSprite->isVisible()) {
+                f->type = IconType::Robot;
+                f->id = gm->activeIconForType(IconType::Robot);
+            }
+            else if (player->m_spiderSprite && player->m_spiderSprite->isVisible()) {
+                f->type = IconType::Spider;
+                f->id = gm->activeIconForType(IconType::Spider);
+            }
+            else for (auto mode : photoModes()) {
                 int id = gm->activeIconForType(mode);
                 auto frame = findFrame(mode, id);
                 if (frame && player->m_firstLayer->isFrameDisplayed(frame)) {

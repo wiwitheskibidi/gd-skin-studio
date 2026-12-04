@@ -14,16 +14,19 @@ namespace skins {
             char const* name;
             char const* key;
             char const* frame;
+            Shape shape;  // what a Gamemode-shaped photo looks like as this gamemode
         };
 
         constexpr ModeInfo MODES[] = {
-            {IconType::Cube, "Cube", "cube", "player_{:02}_001.png"},
-            {IconType::Ship, "Ship", "ship", "ship_{:02}_001.png"},
-            {IconType::Ball, "Ball", "ball", "player_ball_{:02}_001.png"},
-            {IconType::Ufo, "UFO", "ufo", "bird_{:02}_001.png"},
-            {IconType::Wave, "Wave", "wave", "dart_{:02}_001.png"},
-            {IconType::Swing, "Swing", "swing", "swing_{:02}_001.png"},
-            {IconType::Jetpack, "Jetpack", "jetpack", "jetpack_{:02}_001.png"},
+            {IconType::Cube, "Cube", "cube", "player_{:02}_001.png", Shape::Rounded},
+            {IconType::Ship, "Ship", "ship", "ship_{:02}_001.png", Shape::Ship},
+            {IconType::Ball, "Ball", "ball", "player_ball_{:02}_001.png", Shape::Circle},
+            {IconType::Ufo, "UFO", "ufo", "bird_{:02}_001.png", Shape::Ufo},
+            {IconType::Wave, "Wave", "wave", "dart_{:02}_001.png", Shape::Arrow},
+            {IconType::Robot, "Robot", "robot", "robot_{:02}_01_001.png", Shape::Robot},
+            {IconType::Spider, "Spider", "spider", "spider_{:02}_01_001.png", Shape::Spider},
+            {IconType::Swing, "Swing", "swing", "swing_{:02}_001.png", Shape::Diamond},
+            {IconType::Jetpack, "Jetpack", "jetpack", "jetpack_{:02}_001.png", Shape::Capsule},
         };
 
         ModeInfo const* infoFor(IconType type) {
@@ -37,8 +40,34 @@ namespace skins {
             return fmt::format("photo-{}", mode.key);
         }
 
-        // Loaded photo textures; a null entry means the file couldn't be read.
+        // How a photo was saved. Photos from before shapes were remembered have no entry and
+        // are shown as saved.
+        std::string shapeKey(std::string const& id) {
+            return fmt::format("shape-{}", id);
+        }
+
+        std::string outlineKey(std::string const& id) {
+            return fmt::format("outline-{}", id);
+        }
+
+        // Loaded photo textures, by photo (and shape, for Gamemode photos); a null entry means
+        // the file couldn't be read.
         std::unordered_map<std::string, Ref<CCTexture2D>> g_textures;
+
+        void forgetTextures(std::string const& id) {
+            std::erase_if(g_textures, [&](auto const& entry) {
+                return entry.first == id || entry.first.starts_with(id + "|");
+            });
+        }
+    }
+
+    Shape shapeForMode(IconType mode) {
+        auto info = infoFor(mode);
+        return info ? info->shape : Shape::Rounded;
+    }
+
+    Shape resolveShape(Shape shape, IconType mode) {
+        return shape == Shape::Gamemode ? shapeForMode(mode) : shape;
     }
 
     std::vector<IconType> const& photoModes() {
@@ -125,7 +154,7 @@ namespace skins {
         return ids;
     }
 
-    Result<std::string> addPhoto(Pixels const& icon, std::string const& name) {
+    Result<std::string> addPhoto(Pixels const& source, IconEdit const& edit, std::string const& name) {
         // keep file names simple so they work on every platform
         std::string clean;
         for (char c : name) {
@@ -142,15 +171,24 @@ namespace skins {
             id = fmt::format("{} {}", clean, i);
         }
 
-        auto saved = savePng(icon, dir / (id + ".png"));
+        // a Gamemode photo is kept square and unoutlined; its shape and outline go on when shown
+        auto cut = edit;
+        if (edit.shape == Shape::Gamemode) {
+            cut.shape = Shape::Square;
+            cut.outline = false;
+        }
+        auto saved = savePng(renderIcon(source, cut), dir / (id + ".png"));
         if (saved.isErr()) return Err(saved.unwrapErr());
-        g_textures.erase(id);
+        Mod::get()->setSavedValue<std::string>(shapeKey(id), shapeName(edit.shape));
+        Mod::get()->setSavedValue<bool>(outlineKey(id), edit.outline);
+        forgetTextures(id);
         return Ok(id);
     }
 
     void deletePhoto(std::string const& id) {
         removeFile(photoDir() / (id + ".png"));
-        g_textures.erase(id);
+        forgetTextures(id);
+        Mod::get()->setSavedValue<std::string>(shapeKey(id), "");
         for (auto& mode : MODES) {
             if (assignedPhoto(mode.type) == id) assignPhoto(mode.type, "");
         }
@@ -180,19 +218,30 @@ namespace skins {
         return assignedPhoto(mode);
     }
 
-    CCTexture2D* photoTexture(std::string const& id) {
+    CCTexture2D* photoTexture(std::string const& id, IconType mode) {
         if (id.empty()) return nullptr;
-        if (auto it = g_textures.find(id); it != g_textures.end()) return it->second;
+        bool byMode = Mod::get()->getSavedValue<std::string>(shapeKey(id), "") == shapeName(Shape::Gamemode);
+        auto shape = shapeForMode(mode);
+        // photo names can't contain "|" (see addPhoto)
+        auto key = byMode ? fmt::format("{}|{}", id, shapeName(shape)) : id;
+        if (auto it = g_textures.find(key); it != g_textures.end()) return it->second;
 
         CCTexture2D* tex = nullptr;
         auto img = decodeImage(photoDir() / (id + ".png"), ICON_SIZE * 2);
         if (img.isOk()) {
-            tex = PixelTexture::create(std::move(img).unwrap());
+            auto px = std::move(img).unwrap();
+            if (byMode) {
+                IconEdit edit;
+                edit.shape = shape;
+                edit.outline = Mod::get()->getSavedValue<bool>(outlineKey(id), true);
+                px = renderIcon(px, edit);
+            }
+            tex = PixelTexture::create(std::move(px));
         }
         else {
             log::warn("Photo icon \"{}\" couldn't be loaded: {}", id, img.unwrapErr());
         }
-        g_textures[id] = tex;
+        g_textures[key] = tex;
         return tex;
     }
 }

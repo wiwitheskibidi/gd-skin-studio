@@ -8,11 +8,17 @@ launcher forked from the open-source Geode launcher) and for PC (Steam).
   be picked in the icon kit. Nothing is written to your save; turn the
   "Unlock every icon and colour" setting off and you're back to your real unlocks.
 - **Photo icons**: in the icon kit, tap **Photos**, pick a gamemode tab, then
-  **Import Photo**. Zoom, move, rotate, flip, pick a shape (square, rounded,
-  circle) and an outline, name it and save. Your photo replaces that
-  gamemode's icon in levels, the editor and the icon kit preview. Works for
-  cube, ship, ball, UFO, wave, swing and jetpack (robot and spider are
-  animated multi-part icons, so they keep their normal look).
+  **Import Photo**. Zoom, move, rotate, flip, pick a shape and an outline,
+  name it and save. Your photo replaces that gamemode's icon in levels, the
+  editor and the icon kit preview, for every gamemode (cube, ship, ball, UFO,
+  wave, robot, spider, swing, jetpack). Robots and spiders are hidden and the
+  photo stands in for them.
+- **Shapes**: the default, **Gamemode**, cuts the photo to the shape of the
+  gamemode it's showing as (arrow for wave, ship, saucer for UFO, circle for
+  ball, legs for robot and spider, diamond for swing, capsule for jetpack), so
+  one photo on several gamemodes still tells you which one you're in. Or pick
+  a fixed shape: rounded, square, circle, arrow, ship, UFO, diamond, capsule,
+  robot, spider, hexagon, star or heart.
   Photo icons only show on your screen; other players see your normal icon.
 
 It uses your own Geometry Dash install: on Android the Play Store game

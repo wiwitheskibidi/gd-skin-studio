@@ -23,14 +23,6 @@ protected:
     ButtonSprite* m_outlineLabel = nullptr;
     bool m_dirty = true;
 
-    static char const* shapeName(skins::Shape shape) {
-        switch (shape) {
-            case skins::Shape::Square: return "Square";
-            case skins::Shape::Circle: return "Circle";
-            default: return "Rounded";
-        }
-    }
-
     static ButtonSprite* smallButton(char const* text) {
         return ButtonSprite::create(text, 90, true, "goldFont.fnt", "GJ_button_04.png", 28.f, .55f);
     }
@@ -82,12 +74,15 @@ protected:
             m_dirty = true;
         });
 
-        m_shapeLabel = smallButton(shapeName(m_edit.shape));
-        this->addButton(m_shapeLabel, {35.f, -74.f}, [this](CCMenuItemSpriteExtra*) {
-            m_edit.shape = skins::Shape((int(m_edit.shape) + 1) % 3);
-            m_shapeLabel->setString(shapeName(m_edit.shape));
-            m_dirty = true;
-        });
+        // the shape button steps forward through the shapes, the arrow next to it steps back
+        m_shapeLabel = smallButton(skins::shapeName(m_edit.shape));
+        this->addButton(m_shapeLabel, {35.f, -74.f}, [this](CCMenuItemSpriteExtra*) { this->cycleShape(1); });
+        auto back = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
+        back->setScale(.45f);
+        m_buttonMenu->addChildAtPosition(
+            CCMenuItemExt::createSpriteExtra(back, [this](CCMenuItemSpriteExtra*) { this->cycleShape(-1); }),
+            Anchor::Center, {-24.f, -74.f}
+        );
         m_outlineLabel = smallButton(m_edit.outline ? "Outline" : "No outline");
         this->addButton(m_outlineLabel, {135.f, -74.f}, [this](CCMenuItemSpriteExtra*) {
             m_edit.outline = !m_edit.outline;
@@ -106,13 +101,26 @@ protected:
         return true;
     }
 
+    void cycleShape(int step) {
+        auto const& shapes = skins::shapeChoices();
+        int count = int(shapes.size());
+        auto it = std::find(shapes.begin(), shapes.end(), m_edit.shape);
+        int index = it == shapes.end() ? 0 : int(it - shapes.begin());
+        m_edit.shape = shapes[((index + step) % count + count) % count];
+        m_shapeLabel->setString(skins::shapeName(m_edit.shape));
+        m_dirty = true;
+    }
+
     void update(float) override {
         if (m_dirty) this->render();
     }
 
     void render() {
         m_dirty = false;
-        auto tex = skins::PixelTexture::create(skins::renderIcon(m_source, m_edit));
+        // "Gamemode" previews as the gamemode this photo is being made for
+        auto edit = m_edit;
+        edit.shape = skins::resolveShape(m_edit.shape, m_mode);
+        auto tex = skins::PixelTexture::create(skins::renderIcon(m_source, edit));
         if (!tex) return;
         if (m_preview) m_preview->removeFromParent();
         m_preview = CCSprite::createWithTexture(tex);
@@ -136,16 +144,17 @@ protected:
     }
 
     void onSave() {
-        auto saved = skins::addPhoto(skins::renderIcon(m_source, m_edit), std::string(m_name->getString()));
+        auto saved = skins::addPhoto(m_source, m_edit, std::string(m_name->getString()));
         if (saved.isErr()) {
             Notification::create(fmt::format("Couldn't save the photo: {}", saved.unwrapErr()), NotificationIcon::Error)->show();
             return;
         }
         auto id = std::move(saved).unwrap();
         skins::assignPhoto(m_mode, id);
-        Notification::create(
-            fmt::format("\"{}\" is now your {}", id, skins::modeName(m_mode)), NotificationIcon::Success
-        )->show();
+        auto message = m_edit.shape == skins::Shape::Gamemode
+            ? fmt::format("\"{}\" is now your {}. It takes each gamemode's shape.", id, skins::modeName(m_mode))
+            : fmt::format("\"{}\" is now your {}", id, skins::modeName(m_mode));
+        Notification::create(message, NotificationIcon::Success)->show();
         if (m_onSaved) m_onSaved();
         this->onClose(nullptr);
     }
@@ -178,7 +187,7 @@ protected:
     static constexpr int PER_PAGE = 10;
 
     bool init(SimplePlayer* garagePlayer, IconType mode) {
-        if (!Popup::init(420.f, 270.f)) return false;
+        if (!Popup::init(460.f, 270.f)) return false;
         m_garagePlayer = garagePlayer;
         auto const& modes = skins::photoModes();
         m_mode = std::find(modes.begin(), modes.end(), mode) != modes.end() ? mode : IconType::Cube;
@@ -216,13 +225,13 @@ protected:
         auto current = skins::assignedPhoto(m_mode);
 
         // one tab per gamemode; gold text = that gamemode already uses a photo
-        float tabGap = 57.f;
+        float tabGap = 48.f;
         float firstX = -tabGap * float(modes.size() - 1) / 2.f;
         for (size_t i = 0; i < modes.size(); ++i) {
             auto mode = modes[i];
             auto spr = ButtonSprite::create(
-                skins::modeName(mode), 50, true, skins::assignedPhoto(mode).empty() ? "bigFont.fnt" : "goldFont.fnt",
-                mode == m_mode ? "GJ_button_01.png" : "GJ_button_04.png", 24.f, .45f
+                skins::modeName(mode), 44, true, skins::assignedPhoto(mode).empty() ? "bigFont.fnt" : "goldFont.fnt",
+                mode == m_mode ? "GJ_button_01.png" : "GJ_button_04.png", 24.f, .4f
             );
             this->addButton(spr, Anchor::Top, {firstX + tabGap * float(i), -50.f}, [this, mode](CCMenuItemSpriteExtra*) {
                 m_mode = mode;
@@ -319,7 +328,8 @@ protected:
         frame->setPosition({27.f, 27.f});
         cell->addChild(frame);
 
-        if (auto tex = skins::photoTexture(id)) {
+        // shown as it looks on the gamemode of the open tab
+        if (auto tex = skins::photoTexture(id, m_mode)) {
             auto spr = CCSprite::createWithTexture(tex);
             spr->setScale(44.f / spr->getContentSize().width);
             spr->setPosition({27.f, 27.f});

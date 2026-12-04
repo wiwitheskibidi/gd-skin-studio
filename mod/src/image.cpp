@@ -3,6 +3,7 @@
 #include <Geode/utils/file.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 // stb is compiled into this file only, with every function static so nothing clashes with
@@ -99,24 +100,158 @@ namespace skins {
             add(x1, y1, tx * ty);
         }
 
-        // Distance from a point (relative to the centre) to the edge of the shape, positive inside.
-        float insideDistance(Shape shape, float px, float py, float half) {
-            switch (shape) {
-                case Shape::Circle:
-                    return half - std::sqrt(px * px + py * py);
-                case Shape::Rounded: {
-                    float radius = half * 0.44f;
-                    float qx = std::abs(px) - (half - radius);
-                    float qy = std::abs(py) - (half - radius);
-                    float ox = std::max(qx, 0.f), oy = std::max(qy, 0.f);
-                    float outside = std::sqrt(ox * ox + oy * oy);
-                    float inside = std::min(std::max(qx, qy), 0.f);
-                    return radius - outside - inside;
+        // Shape building blocks. Coordinates run from -1 to 1 across the icon, y pointing up; each
+        // returns the distance to the block's edge, positive inside. Overlapping blocks join with max.
+        struct Pt {
+            float x, y;
+        };
+
+        float box(float u, float v, float cx, float cy, float hx, float hy, float r) {
+            float qx = std::abs(u - cx) - (hx - r);
+            float qy = std::abs(v - cy) - (hy - r);
+            float ox = std::max(qx, 0.f), oy = std::max(qy, 0.f);
+            return r - std::sqrt(ox * ox + oy * oy) - std::min(std::max(qx, qy), 0.f);
+        }
+
+        float circle(float u, float v, float cx, float cy, float r) {
+            return r - std::hypot(u - cx, v - cy);
+        }
+
+        // close enough to a true distance for edges and outlines
+        float ellipse(float u, float v, float cx, float cy, float rx, float ry) {
+            return (1.f - std::hypot((u - cx) / rx, (v - cy) / ry)) * std::min(rx, ry);
+        }
+
+        // a thick line with round ends
+        float segment(float u, float v, Pt a, Pt b, float r) {
+            float px = u - a.x, py = v - a.y, ex = b.x - a.x, ey = b.y - a.y;
+            float h = std::clamp((px * ex + py * ey) / (ex * ex + ey * ey), 0.f, 1.f);
+            return r - std::hypot(px - ex * h, py - ey * h);
+        }
+
+        // any polygon, convex or not (Inigo Quilez's polygon distance)
+        template <size_t N>
+        float polygon(float u, float v, std::array<Pt, N> const& pts) {
+            float d = (u - pts[0].x) * (u - pts[0].x) + (v - pts[0].y) * (v - pts[0].y);
+            float sign = 1.f;
+            for (size_t i = 0, j = N - 1; i < N; j = i, ++i) {
+                float ex = pts[j].x - pts[i].x, ey = pts[j].y - pts[i].y;
+                float wx = u - pts[i].x, wy = v - pts[i].y;
+                float h = std::clamp((wx * ex + wy * ey) / (ex * ex + ey * ey), 0.f, 1.f);
+                float bx = wx - ex * h, by = wy - ey * h;
+                d = std::min(d, bx * bx + by * by);
+                bool c1 = v >= pts[i].y, c2 = v < pts[j].y, c3 = ex * wy > ey * wx;
+                if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) sign = -sign;
+            }
+            return -sign * std::sqrt(d);
+        }
+
+        std::array<Pt, 10> const& starPoints() {
+            static auto const pts = [] {
+                std::array<Pt, 10> out{};
+                for (int i = 0; i < 10; ++i) {
+                    float angle = 3.14159265f / 2.f + i * 3.14159265f / 5.f;
+                    float r = i % 2 ? 0.45f : 1.f;
+                    out[i] = {r * std::cos(angle), r * std::sin(angle)};
                 }
-                default:
-                    return half - std::max(std::abs(px), std::abs(py));
+                return out;
+            }();
+            return pts;
+        }
+
+        float shapeDistance(Shape shape, float u, float v) {
+            switch (shape) {
+                case Shape::Square:
+                    return box(u, v, 0.f, 0.f, 1.f, 1.f, 0.f);
+                case Shape::Circle:
+                    return circle(u, v, 0.f, 0.f, 1.f);
+                case Shape::Arrow:  // the wave's dart, pointing the way you fly
+                    return polygon<4>(u, v, {{{-0.9f, 0.9f}, {1.f, 0.f}, {-0.9f, -0.9f}, {-0.45f, 0.f}}});
+                case Shape::Ship: {
+                    float w = v + 0.05f;
+                    float hull = polygon<8>(u, w, {{
+                        {-0.85f, -0.62f}, {0.6f, -0.62f}, {1.f, -0.15f}, {0.6f, 0.2f},
+                        {-0.5f, 0.2f}, {-0.7f, 0.72f}, {-1.f, 0.72f}, {-1.f, -0.3f},
+                    }});
+                    return std::max(hull, circle(u, w, 0.05f, 0.2f, 0.5f));  // cockpit
+                }
+                case Shape::Ufo:
+                    return std::max(ellipse(u, v, 0.f, -0.28f, 1.f, 0.42f), circle(u, v, 0.f, 0.02f, 0.62f));
+                case Shape::Diamond:
+                    return polygon<4>(u, v, {{{0.f, 1.f}, {1.f, 0.f}, {0.f, -1.f}, {-1.f, 0.f}}});
+                case Shape::Capsule:
+                    return box(u, v, 0.f, 0.f, 0.62f, 1.f, 0.62f);
+                case Shape::Robot:
+                    return std::max({
+                        box(u, v, 0.f, 0.22f, 0.82f, 0.72f, 0.3f),         // body
+                        box(u, v, -0.45f, -0.72f, 0.2f, 0.3f, 0.08f),      // legs
+                        box(u, v, 0.45f, -0.72f, 0.2f, 0.3f, 0.08f),
+                    });
+                case Shape::Spider:
+                    return std::max({
+                        ellipse(u, v, 0.f, 0.25f, 0.78f, 0.55f),           // body
+                        segment(u, v, {-0.45f, 0.f}, {-0.9f, -0.88f}, 0.15f),  // legs
+                        segment(u, v, {-0.18f, -0.15f}, {-0.38f, -0.9f}, 0.15f),
+                        segment(u, v, {0.45f, 0.f}, {0.9f, -0.88f}, 0.15f),
+                        segment(u, v, {0.18f, -0.15f}, {0.38f, -0.9f}, 0.15f),
+                    });
+                case Shape::Hexagon:
+                    return polygon<6>(u, v, {{
+                        {1.f, 0.f}, {0.5f, 0.866f}, {-0.5f, 0.866f}, {-1.f, 0.f}, {-0.5f, -0.866f}, {0.5f, -0.866f},
+                    }});
+                case Shape::Star:
+                    return polygon<10>(u, v + 0.095f, starPoints());
+                case Shape::Heart:
+                    return std::max({
+                        circle(u, v, -0.46f, 0.38f, 0.52f),
+                        circle(u, v, 0.46f, 0.38f, 0.52f),
+                        polygon<3>(u, v, {{{-0.93f, 0.2f}, {0.93f, 0.2f}, {0.f, -0.95f}}}),
+                    });
+                default:  // Rounded, and Gamemode when nobody picked a gamemode for it
+                    return box(u, v, 0.f, 0.f, 1.f, 1.f, 0.44f);
             }
         }
+
+        // Distance in pixels from a point (relative to the centre, y down) to the shape's edge, positive inside.
+        float insideDistance(Shape shape, float px, float py, float half) {
+            return shapeDistance(shape, px / half, -py / half) * half;
+        }
+
+        struct ShapeInfo {
+            Shape shape;
+            char const* name;
+        };
+
+        constexpr ShapeInfo SHAPES[] = {
+            {Shape::Gamemode, "Gamemode"}, {Shape::Rounded, "Rounded"}, {Shape::Square, "Square"},
+            {Shape::Circle, "Circle"},     {Shape::Arrow, "Arrow"},     {Shape::Ship, "Ship"},
+            {Shape::Ufo, "UFO"},           {Shape::Diamond, "Diamond"}, {Shape::Capsule, "Capsule"},
+            {Shape::Robot, "Robot"},       {Shape::Spider, "Spider"},   {Shape::Hexagon, "Hexagon"},
+            {Shape::Star, "Star"},         {Shape::Heart, "Heart"},
+        };
+    }
+
+    std::vector<Shape> const& shapeChoices() {
+        static std::vector<Shape> const shapes = [] {
+            std::vector<Shape> out;
+            for (auto& info : SHAPES) out.push_back(info.shape);
+            return out;
+        }();
+        return shapes;
+    }
+
+    char const* shapeName(Shape shape) {
+        for (auto& info : SHAPES) {
+            if (info.shape == shape) return info.name;
+        }
+        return "Rounded";
+    }
+
+    std::optional<Shape> shapeFromName(std::string_view name) {
+        for (auto& info : SHAPES) {
+            if (name == info.name) return info.shape;
+        }
+        return std::nullopt;
     }
 
     Result<Pixels> decodeImage(Path const& path, int maxSide) {

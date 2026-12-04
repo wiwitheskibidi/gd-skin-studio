@@ -4,6 +4,8 @@
 
 #include "compat.hpp"
 #include <cstdint>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 namespace skins {
@@ -14,7 +16,30 @@ namespace skins {
         std::vector<uint8_t> rgba;
     };
 
-    enum class Shape { Square = 0, Rounded = 1, Circle = 2 };
+    enum class Shape {
+        // Not a shape of its own: the photo takes the shape of whatever gamemode it's showing as
+        // (see skins::shapeForMode), so you can tell a wave from a ship at a glance.
+        Gamemode,
+        Rounded,
+        Square,
+        Circle,
+        Arrow,    // wave
+        Ship,
+        Ufo,
+        Diamond,  // swing
+        Capsule,  // jetpack
+        Robot,
+        Spider,
+        Hexagon,
+        Star,
+        Heart,
+    };
+
+    // Every shape, in the order the editor offers them.
+    std::vector<Shape> const& shapeChoices();
+    char const* shapeName(Shape shape);
+    // Shape with this name (as shapeName gives it), or nullopt.
+    std::optional<Shape> shapeFromName(std::string_view name);
 
     struct IconEdit {
         int rotation = 0;   // quarter turns clockwise
@@ -22,7 +47,7 @@ namespace skins {
         float zoom = 1.f;   // 1 = the largest square that fits the photo
         float panX = 0.f;   // -1..1, left to right across the room left by zooming
         float panY = 0.f;   // -1..1, bottom to top
-        Shape shape = Shape::Rounded;
+        Shape shape = Shape::Gamemode;  // renderIcon draws Gamemode as Rounded
         bool outline = true;
     };
 
