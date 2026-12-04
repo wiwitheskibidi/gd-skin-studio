@@ -126,33 +126,136 @@ class $modify(PhotoPlayerObject, PlayerObject) {
         auto f = m_fields.self();
         if (!f->ready || !this->isLocalPlayer()) return;
 
+        auto gm = GameManager::sharedState();
         for (auto mode : skins::photoModes()) {
-            auto id = f->ids.find(int(mode));
-            if (id == f->ids.end()) continue;
             auto photo = skins::activePhoto(mode);
             if (photo.empty()) continue;
-            auto frame = findFrame(mode, id->second);
-            if (!frame) continue;
             auto tex = skins::photoTexture(photo);
             if (!tex) continue;
 
-            if (!f->icon.active() && m_iconSprite && m_iconSprite->isFrameDisplayed(frame)) {
-                f->icon.apply(m_iconSprite, {m_iconSpriteSecondary, m_iconSpriteWhitener, m_iconGlow}, tex);
-            }
-            else if (!f->vehicle.active() && m_vehicleSprite && m_vehicleSprite->isFrameDisplayed(frame)) {
-                f->vehicle.apply(
-                    m_vehicleSprite, {m_vehicleSpriteSecondary, m_birdVehicle, m_vehicleSpriteWhitener, m_vehicleGlow}, tex
-                );
+            // The icon GD last drew for this gamemode. When a level starts GD builds the player
+            // straight from your icon kit choice without going through the update functions,
+            // so that choice is checked too.
+            int ids[2] = {-1, gm->activeIconForType(mode)};
+            if (auto it = f->ids.find(int(mode)); it != f->ids.end()) ids[0] = it->second;
+
+            for (int id : ids) {
+                if (id <= 0) continue;
+                auto frame = findFrame(mode, id);
+                if (!frame) continue;
+
+                if (!f->icon.active() && m_iconSprite && m_iconSprite->isFrameDisplayed(frame)) {
+                    f->icon.apply(m_iconSprite, {m_iconSpriteSecondary, m_iconSpriteWhitener, m_iconGlow}, tex);
+                }
+                else if (!f->vehicle.active() && m_vehicleSprite && m_vehicleSprite->isFrameDisplayed(frame)) {
+                    f->vehicle.apply(
+                        m_vehicleSprite, {m_vehicleSpriteSecondary, m_birdVehicle, m_vehicleSpriteWhitener, m_vehicleGlow}, tex
+                    );
+                }
+                else {
+                    continue;
+                }
+                log::debug("Showing photo icon \"{}\" as your {}", photo, skins::modeName(mode));
+                break;
             }
         }
     }
 
     bool init(int player, int ship, GJBaseGameLayer* gameLayer, CCLayer* layer, bool playLayer) {
         if (!PlayerObject::init(player, ship, gameLayer, layer, playLayer)) return false;
-        m_fields->ready = true;
+        auto f = m_fields.self();
+        // init sets these two icons up directly, without the update functions below
+        if (!f->ids.contains(int(IconType::Cube))) f->ids[int(IconType::Cube)] = player;
+        if (!f->ids.contains(int(IconType::Ship))) f->ids[int(IconType::Ship)] = ship;
+        f->ready = true;
         this->beginDraw();
         this->endDraw();
         return true;
+    }
+
+    // These set up or switch the player's art without always going through the update functions
+    // below (level start, respawn, start positions, dual mode, mode toggles), so the photo is taken
+    // off before each one and put back once it's done.
+    void resetObject() {
+        this->beginDraw();
+        PlayerObject::resetObject();
+        this->endDraw();
+    }
+
+    void resetPlayerIcon() {
+        this->beginDraw();
+        PlayerObject::resetPlayerIcon();
+        this->endDraw();
+    }
+
+    void updatePlayerArt() {
+        this->beginDraw();
+        PlayerObject::updatePlayerArt();
+        this->endDraw();
+    }
+
+    void switchedToMode(GameObjectType type) {
+        this->beginDraw();
+        PlayerObject::switchedToMode(type);
+        this->endDraw();
+    }
+
+    void toggleVisibility(bool visible) {
+        this->beginDraw();
+        PlayerObject::toggleVisibility(visible);
+        this->endDraw();
+    }
+
+    void copyAttributes(PlayerObject* other) {
+        // the other player's sprites are read, so take its photo off while GD copies from it
+        auto source = other && other != this ? static_cast<PhotoPlayerObject*>(other) : nullptr;
+        this->beginDraw();
+        if (source) source->beginDraw();
+        PlayerObject::copyAttributes(other);
+        if (source) source->endDraw();
+        this->endDraw();
+    }
+
+    void toggleFlyMode(bool enable, bool noEffects) {
+        this->beginDraw();
+        PlayerObject::toggleFlyMode(enable, noEffects);
+        this->endDraw();
+    }
+
+    void toggleRollMode(bool enable, bool noEffects) {
+        this->beginDraw();
+        PlayerObject::toggleRollMode(enable, noEffects);
+        this->endDraw();
+    }
+
+    void toggleBirdMode(bool enable, bool noEffects) {
+        this->beginDraw();
+        PlayerObject::toggleBirdMode(enable, noEffects);
+        this->endDraw();
+    }
+
+    void toggleDartMode(bool enable, bool noEffects) {
+        this->beginDraw();
+        PlayerObject::toggleDartMode(enable, noEffects);
+        this->endDraw();
+    }
+
+    void toggleRobotMode(bool enable, bool noEffects) {
+        this->beginDraw();
+        PlayerObject::toggleRobotMode(enable, noEffects);
+        this->endDraw();
+    }
+
+    void toggleSpiderMode(bool enable, bool noEffects) {
+        this->beginDraw();
+        PlayerObject::toggleSpiderMode(enable, noEffects);
+        this->endDraw();
+    }
+
+    void toggleSwingMode(bool enable, bool noEffects) {
+        this->beginDraw();
+        PlayerObject::toggleSwingMode(enable, noEffects);
+        this->endDraw();
     }
 
     void updatePlayerFrame(int frame) {
