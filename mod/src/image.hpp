@@ -17,9 +17,11 @@ namespace skins {
     };
 
     enum class Shape {
-        // Not a shape of its own: the photo takes the shape of whatever gamemode it's showing as
-        // (see skins::shapeForMode), so you can tell a wave from a ship at a glance.
+        // Not a shape of its own: the photo takes the exact outline of your equipped icon of
+        // whatever gamemode it's showing as, so you can tell a wave from a ship at a glance.
         Gamemode,
+        // Like Gamemode, but the outline of each gamemode's first (default) icon.
+        BaseIcon,
         Rounded,
         Square,
         Circle,

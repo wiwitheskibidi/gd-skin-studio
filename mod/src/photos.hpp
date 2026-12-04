@@ -17,8 +17,12 @@ namespace skins {
     std::string mainFrameName(IconType mode, int id);
     // Shape a "Gamemode" photo takes when it shows as this gamemode.
     Shape shapeForMode(IconType mode);
-    // The shape actually drawn for `shape` on this gamemode.
+    // The shape actually drawn for `shape` on this gamemode (when there's no icon outline to use).
     Shape resolveShape(Shape shape, IconType mode);
+    // Whether photos of this shape are cut to an icon's outline when shown (they're saved uncut).
+    bool tracesIcon(Shape shape);
+    // The icon of this gamemode whose outline a photo of this shape takes, or 0 for none.
+    int outlineIcon(Shape shape, IconType mode);
 
     Path photoDir();
     // File names (without .png) of saved photo icons, newest first.

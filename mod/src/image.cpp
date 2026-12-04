@@ -228,7 +228,8 @@ namespace skins {
         };
 
         constexpr ShapeInfo SHAPES[] = {
-            {Shape::Gamemode, "Gamemode"}, {Shape::Rounded, "Rounded"}, {Shape::Square, "Square"},
+            {Shape::Gamemode, "Gamemode"}, {Shape::BaseIcon, "Base icon"},
+            {Shape::Rounded, "Rounded"},   {Shape::Square, "Square"},
             {Shape::Circle, "Circle"},     {Shape::Arrow, "Arrow"},     {Shape::Ship, "Ship"},
             {Shape::Ufo, "UFO"},           {Shape::Diamond, "Diamond"}, {Shape::Capsule, "Capsule"},
             {Shape::Robot, "Robot"},       {Shape::Spider, "Spider"},   {Shape::Hexagon, "Hexagon"},

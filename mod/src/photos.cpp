@@ -73,7 +73,19 @@ namespace skins {
     }
 
     Shape resolveShape(Shape shape, IconType mode) {
-        return shape == Shape::Gamemode ? shapeForMode(mode) : shape;
+        return tracesIcon(shape) ? shapeForMode(mode) : shape;
+    }
+
+    bool tracesIcon(Shape shape) {
+        return shape == Shape::Gamemode || shape == Shape::BaseIcon;
+    }
+
+    int outlineIcon(Shape shape, IconType mode) {
+        switch (shape) {
+            case Shape::Gamemode: return GameManager::sharedState()->activeIconForType(mode);
+            case Shape::BaseIcon: return 1;
+            default: return 0;
+        }
     }
 
     std::vector<IconType> const& photoModes() {
@@ -177,9 +189,9 @@ namespace skins {
             id = fmt::format("{} {}", clean, i);
         }
 
-        // a Gamemode photo is kept square and unoutlined; its shape and outline go on when shown
+        // a photo cut to an icon's outline is kept square and unoutlined; its shape and outline go on when shown
         auto cut = edit;
-        if (edit.shape == Shape::Gamemode) {
+        if (tracesIcon(edit.shape)) {
             cut.shape = Shape::Square;
             cut.outline = false;
         }
@@ -226,14 +238,16 @@ namespace skins {
 
     PhotoArt photoArt(std::string const& id, IconType mode, int iconId) {
         if (id.empty()) return {};
-        bool byMode = Mod::get()->getSavedValue<std::string>(shapeKey(id), "") == shapeName(Shape::Gamemode);
+        auto savedShape = shapeFromName(Mod::get()->getSavedValue<std::string>(shapeKey(id), ""));
+        bool byMode = savedShape && tracesIcon(*savedShape);
 
-        // A Gamemode photo takes the exact outline of the icon, or the gamemode's plain shape if
-        // the icon couldn't be traced. Photo names can't contain "|" (see addPhoto).
+        // A Gamemode photo takes the exact outline of the icon showing, a Base icon photo that of the
+        // gamemode's first icon; either falls back to the gamemode's plain shape if the icon couldn't
+        // be traced. Photo names can't contain "|" (see addPhoto).
         std::shared_ptr<Silhouette const> outline;
         std::string key = id;
         if (byMode) {
-            if (iconId <= 0) iconId = GameManager::sharedState()->activeIconForType(mode);
+            if (*savedShape != Shape::Gamemode || iconId <= 0) iconId = outlineIcon(*savedShape, mode);
             outline = iconSilhouette(mode, iconId);
             key = outline
                 ? fmt::format("{}|{}|{}", id, int(mode), iconId)
