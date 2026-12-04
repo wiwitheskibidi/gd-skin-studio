@@ -5,6 +5,7 @@
 // back before GD redraws the icon, so switching icons or gamemodes always starts from GD's own state.
 
 #include "photos.hpp"
+#include "silhouette.hpp"
 
 #include <Geode/modify/PlayerObject.hpp>
 #include <Geode/modify/SimplePlayer.hpp>
@@ -104,85 +105,187 @@ namespace {
         return side < expected * 0.6f || side > expected * 1.6f ? expected : side;
     }
 
+    // Puts an affine transform on a node as its position, scale and the separate turns of its two
+    // axes, which is how cocos2d builds a node's transform (with the anchor point at 0,0).
+    void setTransform(CCNode* node, CCAffineTransform const& t) {
+        constexpr float DEGREES = 180.f / 3.14159265f;
+        node->setPosition({t.tx, t.ty});
+        node->setScaleX(std::hypot(t.a, t.b));
+        node->setScaleY(std::hypot(t.c, t.d));
+        node->setRotationY(-std::atan2(t.b, t.a) * DEGREES);
+        node->setRotationX(-std::atan2(-t.c, t.d) * DEGREES);
+    }
+
+    // From a photo sprite's own units to a square `side` across centred on `centre`.
+    CCAffineTransform squareAt(CCPoint centre, float side, CCTexture2D* tex) {
+        float k = side / tex->getContentSize().width;
+        return CCAffineTransformMake(k, 0.f, 0.f, k, centre.x - side / 2.f, centre.y - side / 2.f);
+    }
+
+    // How much darker `color` is than `brightest`, if it's the same colour only darker; else 1.
+    // GD draws a robot's and spider's far legs darker than the rest.
+    float shadeOf(ccColor3B color, ccColor3B brightest) {
+        float c[3] = {float(color.r), float(color.g), float(color.b)};
+        float b[3] = {float(brightest.r), float(brightest.g), float(brightest.b)};
+        float low = 1.f, high = 0.f;
+        for (int i = 0; i < 3; ++i) {
+            if (b[i] < 24.f) continue;
+            low = std::min(low, c[i] / b[i]);
+            high = std::max(high, c[i] / b[i]);
+        }
+        if (high < low || high - low > 0.08f || high > 0.97f) return 1.f;
+        return std::clamp((low + high) / 2.f, 0.3f, 1.f);
+    }
+
+    // The photo, whole or in pieces, each piece riding on the sprite it was cut from. GD animates
+    // those sprites (the robot's and spider's legs), so the pieces are lined up again right before
+    // every draw.
+    class PieceLayer : public CCNodeRGBA {
+        struct Piece {
+            Ref<CCSprite> follows;
+            CCAffineTransform base;  // from the piece's own units to the picture `follows` draws
+            bool isPart = false;     // `follows` is one of GD's animated parts: copy its flips and hiding
+            Ref<CCSprite> sprite;
+        };
+        std::vector<Piece> m_pieces;
+
+    public:
+        static PieceLayer* create() {
+            auto ret = new PieceLayer();
+            if (ret->init()) {
+                ret->autorelease();
+                ret->setCascadeOpacityEnabled(true);
+                return ret;
+            }
+            delete ret;
+            return nullptr;
+        }
+
+        bool empty() const {
+            return m_pieces.empty();
+        }
+
+        void add(CCSprite* follows, CCAffineTransform const& base, bool isPart, CCTexture2D* tex) {
+            if (!follows || !tex) return;
+            auto spr = CCSprite::createWithTexture(tex);
+            if (!spr) return;
+            spr->setAnchorPoint({0.f, 0.f});
+            this->addChild(spr, follows->getZOrder());
+            m_pieces.push_back({follows, base, isPart, spr});
+        }
+
+        void lineUp() {
+            if (m_pieces.empty()) return;
+            auto toLayer = this->worldToNodeTransform();
+            ccColor3B brightest{0, 0, 0};
+            for (auto& piece : m_pieces) {
+                auto c = piece.follows->getDisplayedColor();
+                if (c.r + c.g + c.b > brightest.r + brightest.g + brightest.b) brightest = c;
+            }
+
+            for (auto& piece : m_pieces) {
+                auto part = piece.follows.data();
+                auto spr = piece.sprite.data();
+                if (piece.isPart) {
+                    spr->setVisible(part->isVisible());
+                    if (!part->isVisible()) continue;
+                }
+
+                auto t = piece.base;
+                if (piece.isPart) t = CCAffineTransformConcat(t, skins::spriteFlip(part));
+                t = CCAffineTransformConcat(t, part->nodeToWorldTransform());
+                setTransform(spr, CCAffineTransformConcat(t, toLayer));
+                if (spr->getZOrder() != part->getZOrder()) this->reorderChild(spr, part->getZOrder());
+
+                float shade = m_pieces.size() > 1 ? shadeOf(part->getDisplayedColor(), brightest) : 1.f;
+                auto grey = GLubyte(shade * 255.f + 0.5f);
+                spr->setColor({grey, grey, grey});
+            }
+        }
+
+        void visit() override {
+            if (this->isVisible()) this->lineUp();
+            CCNodeRGBA::visit();
+        }
+    };
+
+    bool sameParts(skins::Silhouette const& outline, std::vector<CCSprite*> const& parts) {
+        if (outline.parts.size() != parts.size()) return false;
+        for (size_t i = 0; i < parts.size(); ++i) {
+            if (outline.parts[i].tag != parts[i]->getTag()) return false;
+        }
+        return true;
+    }
+
     // Robots and spiders are many animated parts in a sprite batch, and a batch can't draw a
     // sprite with another texture. So the robot or spider is hidden and the photo goes next to it.
     struct StandIn {
         Ref<CCSprite> body;
         bool wasVisible = false;
-        Ref<CCSprite> photo;
-        float side = 0.f;  // set when the photo is lined up with the robot's own outline
+        Ref<PieceLayer> layer;
 
         bool active() const {
-            return photo.data() != nullptr;
+            return layer.data() != nullptr;
         }
 
-        // Hides `replaced` and adds the photo next to it; the photo's parent, or null.
-        CCNode* attach(CCSprite* replaced, CCTexture2D* tex) {
-            if (!replaced || !tex) return nullptr;
-            CCNode* sibling = replaced;
-            if (auto batch = replaced->getBatchNode()) sibling = batch;
+        // A photo cut to the robot's own outline goes on in pieces, one per part, so it moves like
+        // the robot does. Any other photo is centred on `worldCentre`, `worldSide` across, and
+        // rides on the head.
+        void show(GJRobotSprite* robot, IconType mode, int id, skins::PhotoArt const& art, CCPoint worldCentre, float worldSide) {
+            if (!robot || !art.texture) return;
+            CCNode* sibling = robot;
+            if (auto batch = robot->getBatchNode()) sibling = batch;
             auto parent = sibling->getParent();
-            if (!parent) return nullptr;
+            auto pieces = PieceLayer::create();
+            if (!parent || !pieces) return;
 
-            body = replaced;
-            wasVisible = replaced->isVisible();
-            replaced->setVisible(false);
-
-            auto spr = CCSprite::createWithTexture(tex);
-            spr->setOpacity(replaced->getOpacity());
-            spr->setID("photo-icon"_spr);
-            parent->addChild(spr, sibling->getZOrder() + 1);
-            photo = spr;
-            side = 0.f;
-            return parent;
-        }
-
-        // Centred on the player and as big as the cube (photos cut to a plain shape).
-        void apply(CCSprite* replaced, CCPoint worldCentre, float worldSide, CCTexture2D* tex) {
-            if (worldSide <= 0.f) return;
-            auto parent = this->attach(replaced, tex);
-            if (!parent) return;
-            float scale = worldScale(parent);
-            if (scale <= 0.f) {
-                this->undo();
-                return;
+            auto parts = skins::robotParts(robot);
+            if (art.side > 0.f && art.outline) {
+                auto& outline = *art.outline;
+                if (sameParts(outline, parts) && art.pieces.size() == parts.size()) {
+                    for (size_t i = 0; i < parts.size(); ++i) {
+                        auto tex = art.pieces[i];
+                        if (!tex) continue;
+                        auto base = CCAffineTransformConcat(squareAt(outline.centre, outline.side, tex), outline.parts[i].toPart);
+                        pieces->add(parts[i], base, true, tex);
+                    }
+                }
+                // no parts to follow: the whole photo on the whole robot
+                if (pieces->empty()) pieces->add(robot, squareAt(outline.centre, outline.side, art.texture), false, art.texture);
             }
-            photo->setScale(worldSide / scale / photo->getContentSize().width);
-            photo->setPosition(parent->convertToNodeSpace(worldCentre));
+            else {
+                float scale = worldScale(robot);
+                if (scale <= 0.f || worldSide <= 0.f) return;
+                auto base = squareAt(robot->convertToNodeSpace(worldCentre), worldSide / scale, art.texture);
+                auto outline = skins::iconSilhouette(mode, id);
+                if (outline && sameParts(*outline, parts) && outline->head >= 0 && size_t(outline->head) < parts.size()) {
+                    auto& head = outline->parts[outline->head];
+                    pieces->add(parts[outline->head], CCAffineTransformConcat(base, head.toPart), true, art.texture);
+                }
+                else {
+                    pieces->add(robot, base, false, art.texture);
+                }
+            }
+            if (pieces->empty()) return;
+
+            body = robot;
+            wasVisible = robot->isVisible();
+            robot->setVisible(false);
+            pieces->setID("photo-icon"_spr);
+            pieces->setOpacity(robot->getOpacity());
+            parent->addChild(pieces, sibling->getZOrder() + 1);
+            layer = pieces;
         }
 
-        // Exactly over the robot or spider, `localSide` of its own units across (photos cut to its
-        // exact outline).
-        void applyExact(CCSprite* replaced, float localSide, CCTexture2D* tex) {
-            if (localSide <= 0.f || !this->attach(replaced, tex)) return;
-            side = localSide;
-            this->follow();
-        }
-
-        // GD moves, flips and turns the robot as you play; the photo copies it.
-        void follow() {
-            if (!photo || !body || side <= 0.f) return;
-            auto parent = photo->getParent();
-            if (!parent) return;
-            // from the robot's own units to the photo's parent's
-            auto t = CCAffineTransformConcat(body->nodeToWorldTransform(), parent->worldToNodeTransform());
-            float sx = std::hypot(t.a, t.b);
-            if (sx <= 0.f) return;
-            float sy = (t.a * t.d - t.b * t.c) / sx;  // negative when flipped
-            auto size = body->getContentSize();
-            float k = side / photo->getContentSize().width;
-            photo->setPosition(CCPointApplyAffineTransform(CCPoint(size.width / 2.f, size.height / 2.f), t));
-            photo->setRotation(-std::atan2(t.b, t.a) * 180.f / 3.14159265f);
-            photo->setScaleX(sx * k);
-            photo->setScaleY(sy * k);
+        void setOpacity(GLubyte opacity) {
+            if (layer) layer->setOpacity(opacity);
         }
 
         void undo() {
-            if (photo) photo->removeFromParent();
+            if (layer) layer->removeFromParent();
             if (body) body->setVisible(wasVisible);
-            photo = nullptr;
+            layer = nullptr;
             body = nullptr;
-            side = 0.f;
         }
     };
 
@@ -275,7 +378,7 @@ class $modify(PhotoPlayerObject, PlayerObject) {
         else if (m_isSpider) this->standIn(IconType::Spider, m_spiderSprite, m_spiderBatchNode);
     }
 
-    void standIn(IconType mode, CCSprite* body, CCNode* batch) {
+    void standIn(IconType mode, GJRobotSprite* body, CCNode* batch) {
         auto f = m_fields.self();
         if (f->parts.active() || !body || !body->isVisible() || (batch && !batch->isVisible())) return;
         auto photo = skins::activePhoto(mode);
@@ -284,31 +387,23 @@ class $modify(PhotoPlayerObject, PlayerObject) {
         if (auto it = f->ids.find(int(mode)); it != f->ids.end()) id = it->second;
         auto art = skins::photoArt(photo, mode, id);
         if (!art.texture) return;
-        if (art.side > 0.f) {
-            f->parts.applyExact(body, art.side, art.texture);
-        }
-        else {
-            auto centre = this->convertToWorldSpace(this->getAnchorPointInPoints());
-            f->parts.apply(body, centre, photoWorldSide(m_iconSprite, body), art.texture);
-        }
+        auto centre = this->convertToWorldSpace(this->getAnchorPointInPoints());
+        f->parts.show(body, mode, id, art, centre, photoWorldSide(m_iconSprite, body));
         if (f->parts.active()) this->logShown(photo, mode);
     }
 
-    // Traces the outline of each icon you have a Gamemode photo for, so switching gamemodes
-    // mid-level doesn't have to.
+    // Traces the outline of each icon you have a photo for, so switching gamemodes mid-level
+    // doesn't have to.
     void prepareOutlines() {
         auto gm = GameManager::sharedState();
         for (auto mode : skins::photoModes()) {
             auto photo = skins::activePhoto(mode);
-            if (!photo.empty()) skins::photoArt(photo, mode, gm->activeIconForType(mode));
+            if (photo.empty()) continue;
+            int id = gm->activeIconForType(mode);
+            skins::photoArt(photo, mode, id);
+            // robot and spider photos follow the parts, whatever their shape
+            if (isPartsMode(mode)) skins::iconSilhouette(mode, id);
         }
-    }
-
-    // keeps the robot or spider photo lined up as GD moves and flips it
-    void update(float dt) {
-        PlayerObject::update(dt);
-        auto f = m_fields.self();
-        if (f->parts.active()) f->parts.follow();
     }
 
     void logShown(std::string const& photo, IconType mode) {
@@ -389,7 +484,7 @@ class $modify(PhotoPlayerObject, PlayerObject) {
     void setOpacity(GLubyte opacity) {
         PlayerObject::setOpacity(opacity);
         auto f = m_fields.self();
-        if (f->parts.active()) f->parts.photo->setOpacity(opacity);
+        if (f->parts.active()) f->parts.setOpacity(opacity);
     }
 
     void copyAttributes(PlayerObject* other) {
@@ -521,7 +616,7 @@ class $modify(PhotoSimplePlayer, SimplePlayer) {
         if (photo.empty()) return;
 
         if (isPartsMode(f->type)) {
-            CCSprite* body = f->type == IconType::Robot ? static_cast<CCSprite*>(m_robotSprite) : m_spiderSprite;
+            GJRobotSprite* body = f->type == IconType::Robot ? m_robotSprite : m_spiderSprite;
             if (!body || !body->isVisible()) {
                 this->retryPhoto();
                 return;
@@ -529,14 +624,10 @@ class $modify(PhotoSimplePlayer, SimplePlayer) {
             f->retries = 0;
             auto art = skins::photoArt(photo, f->type, f->id);
             if (!art.texture) return;
-            if (art.side > 0.f) {
-                f->parts.applyExact(body, art.side, art.texture);
-                return;
-            }
             auto centre = m_firstLayer->getParent()
                 ? m_firstLayer->getParent()->convertToWorldSpace(m_firstLayer->getPosition())
                 : this->convertToWorldSpace(this->getAnchorPointInPoints());
-            f->parts.apply(body, centre, photoWorldSide(m_firstLayer, body), art.texture);
+            f->parts.show(body, f->type, f->id, art, centre, photoWorldSide(m_firstLayer, body));
             return;
         }
 

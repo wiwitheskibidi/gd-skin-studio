@@ -3,6 +3,7 @@
 // Saved photo icons (PNG files in the mod's save folder) and which gamemode uses which.
 
 #include "image.hpp"
+#include "silhouette.hpp"
 #include <string>
 #include <vector>
 
@@ -43,6 +44,11 @@ namespace skins {
         // sprite's own units (see skins::Silhouette). 0 = as big as the sprite (robots and
         // spiders: as big as the cube).
         float side = 0.f;
+        // The icon the photo was cut to, if it was.
+        std::shared_ptr<Silhouette const> outline;
+        // Robots and spiders: the photo cut along each of the icon's parts, as outline->parts lists
+        // them (null for a part with nothing to show), so the pieces can move with the legs.
+        std::vector<cocos2d::CCTexture2D*> pieces;
     };
 
     // The photo as it looks on icon `iconId` of this gamemode (0 = the one you have equipped).

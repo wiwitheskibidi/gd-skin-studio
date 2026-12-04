@@ -54,6 +54,14 @@ namespace skins {
         struct LoadedPhoto {
             Ref<CCTexture2D> texture;
             float side = 0.f;
+            std::shared_ptr<Silhouette const> outline;
+            std::vector<Ref<CCTexture2D>> pieces;
+
+            PhotoArt art() const {
+                PhotoArt out{texture.data(), side, outline, {}};
+                for (auto& piece : pieces) out.pieces.push_back(piece.data());
+                return out;
+            }
         };
 
         // Loaded photos, by photo (and gamemode and icon, for Gamemode photos); a null texture
@@ -253,11 +261,9 @@ namespace skins {
                 ? fmt::format("{}|{}|{}", id, int(mode), iconId)
                 : fmt::format("{}|{}", id, shapeName(shapeForMode(mode)));
         }
-        if (auto it = g_textures.find(key); it != g_textures.end()) {
-            return {it->second.texture.data(), it->second.side};
-        }
+        if (auto it = g_textures.find(key); it != g_textures.end()) return it->second.art();
 
-        CCTexture2D* tex = nullptr;
+        LoadedPhoto loaded;
         auto img = decodeImage(photoDir() / (id + ".png"), ICON_SIZE * 2);
         if (img.isOk()) {
             auto px = std::move(img).unwrap();
@@ -265,16 +271,26 @@ namespace skins {
                 IconEdit edit;
                 edit.shape = shapeForMode(mode);
                 edit.outline = Mod::get()->getSavedValue<bool>(outlineKey(id), true);
+                if (outline) {
+                    loaded.side = outline->side;
+                    loaded.outline = outline;
+                    // a robot or spider is also cut part by part, each part outlined like GD's own
+                    for (auto& part : outline->parts) {
+                        CCTexture2D* piece = nullptr;
+                        if (part.mask.size == ICON_SIZE) piece = PixelTexture::create(renderIcon(px, edit, ICON_SIZE, &part.mask));
+                        loaded.pieces.emplace_back(piece);
+                    }
+                }
                 px = renderIcon(px, edit, ICON_SIZE, outline ? &outline->mask : nullptr);
             }
-            tex = PixelTexture::create(std::move(px));
+            loaded.texture = PixelTexture::create(std::move(px));
         }
         else {
             log::warn("Photo icon \"{}\" couldn't be loaded: {}", id, img.unwrapErr());
         }
-        float side = outline && tex ? outline->side : 0.f;
-        g_textures[key] = LoadedPhoto{Ref<CCTexture2D>(tex), side};
-        return {tex, side};
+        if (!loaded.texture) loaded = {};
+        g_textures[key] = loaded;
+        return loaded.art();
     }
 
     CCTexture2D* photoTexture(std::string const& id, IconType mode) {

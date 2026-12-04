@@ -12,7 +12,10 @@ launcher forked from the open-source Geode launcher) and for PC (Steam).
   name it and save. Your photo replaces that gamemode's icon in levels, the
   editor and the icon kit preview, for every gamemode (cube, ship, ball, UFO,
   wave, robot, spider, swing, jetpack). Robots and spiders are hidden and the
-  photo stands in for them.
+  photo stands in for them, animated: a Gamemode or Base icon photo is cut
+  into one piece per body part, each outlined, and every piece moves with
+  GD's own running and jumping animation; a photo of any other shape bobs and
+  tilts with the head.
 - **Shapes**: the default, **Gamemode**, cuts the photo to the exact outline,
   pixel for pixel, of the icon you have equipped for the gamemode it's showing
   as (traced off screen from the game's own sprites, holes included), so one
@@ -58,7 +61,8 @@ folder and settings.
   - `src/unlock.cpp`: unlock-all hooks.
   - `src/image.cpp`: photo decoding, crop/zoom/rotate, shape mask and outline (stb_image).
   - `src/photos.cpp`: saved photo icons (PNGs in the mod's save folder) and gamemode assignments.
-  - `src/silhouette.cpp`: traces the exact outline of an icon (drawn into a render texture and read back).
+  - `src/silhouette.cpp`: traces the exact outline of an icon (drawn into a render texture and read back),
+    and of each robot and spider part on its own, with the pose it was traced in.
   - `src/apply.cpp`: draws photos on your player and the icon kit preview.
   - `src/ui.cpp`: the Photos button, photo manager and editor.
 - `app/`: the Android launcher. Changes from upstream: app name, package id
