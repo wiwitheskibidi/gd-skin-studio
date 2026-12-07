@@ -229,6 +229,7 @@ namespace skins {
 
         constexpr ShapeInfo SHAPES[] = {
             {Shape::Gamemode, "Gamemode"}, {Shape::BaseIcon, "Base icon"},
+            {Shape::AnyIcon, "Any icon"},  {Shape::Drawn, "Drawn"},
             {Shape::Rounded, "Rounded"},   {Shape::Square, "Square"},
             {Shape::Circle, "Circle"},     {Shape::Arrow, "Arrow"},     {Shape::Ship, "Ship"},
             {Shape::Ufo, "UFO"},           {Shape::Diamond, "Diamond"}, {Shape::Capsule, "Capsule"},
@@ -281,12 +282,8 @@ namespace skins {
     }
 
     Mask maskFromAlpha(Pixels const& img, float cx, float cy, float side, int size) {
-        Mask out;
-        if (size <= 0 || side <= 0.f || img.width <= 0 || img.height <= 0) return out;
-        out.size = size;
-        size_t count = size_t(size) * size;
-        out.cover.assign(count, 0.f);
-        out.depth.assign(count, 0.f);
+        if (size <= 0 || side <= 0.f || img.width <= 0 || img.height <= 0) return {};
+        std::vector<float> cover(size_t(size) * size, 0.f);
 
         // each mask pixel averages a grid of points over the picture pixels it covers
         float step = side / size;
@@ -304,9 +301,18 @@ namespace skins {
                         sum += img.rgba[(size_t(sy) * img.width + sx) * 4 + 3];
                     }
                 }
-                out.cover[size_t(y) * size + x] = sum / (255.f * taps * taps);
+                cover[size_t(y) * size + x] = sum / (255.f * taps * taps);
             }
         }
+        return maskFromCover(std::move(cover), size);
+    }
+
+    Mask maskFromCover(std::vector<float> cover, int size) {
+        Mask out;
+        if (size <= 0 || cover.size() != size_t(size) * size) return out;
+        out.size = size;
+        out.cover = std::move(cover);
+        out.depth.assign(out.cover.size(), 0.f);
 
         // how deep each inside pixel is, only as far as an outline needs
         int reach = int(std::ceil(outlineWidth(size))) + 2;

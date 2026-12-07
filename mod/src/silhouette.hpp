@@ -23,6 +23,8 @@ namespace skins {
         // or the whole robot / spider), centred on `centre`, the middle of that sprite.
         float side = 0.f;
         cocos2d::CCPoint centre;
+        // The icon on its own, centred and as big as it fits: for using its outline as a shape.
+        Mask tight;
         // Robots and spiders: each part, in the order GD lists them, and which of them is the head.
         std::vector<PartShape> parts;
         int head = -1;

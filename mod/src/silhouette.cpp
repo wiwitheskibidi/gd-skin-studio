@@ -186,6 +186,9 @@ namespace skins {
                 out->mask = maskFromAlpha(img, cx, cy, half * 2.f);
                 out->side = half * 2.f * span / img.width;
                 out->centre = centre;
+                // a hair of room around the icon so its edge stays smooth
+                float tightSide = std::max(maxX + 1 - minX, maxY + 1 - minY) * 1.03f + 2.f;
+                out->tight = maskFromAlpha(img, (minX + maxX + 1) / 2.f, (minY + maxY + 1) / 2.f, tightSide);
                 if (isPartsMode(mode)) {
                     traceParts(*out, *canvas, player, static_cast<GJRobotSprite*>(ref), span, cx, cy, half);
                 }

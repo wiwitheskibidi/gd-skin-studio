@@ -96,6 +96,57 @@ namespace skins {
         }
     }
 
+    std::shared_ptr<Mask const> shapeMask(IconEdit const& edit) {
+        switch (edit.shape) {
+            case Shape::AnyIcon: {
+                auto outline = iconSilhouette(edit.iconMode, edit.iconId);
+                if (!outline || outline->tight.size != ICON_SIZE) return nullptr;
+                return std::shared_ptr<Mask const>(outline, &outline->tight);
+            }
+            case Shape::Drawn: return drawnShape();
+            default: return nullptr;
+        }
+    }
+
+    namespace {
+        Path drawnShapePath() {
+            return Mod::get()->getSaveDir() / "drawn-shape.png";
+        }
+
+        std::shared_ptr<Mask const> g_drawn;
+        bool g_drawnLoaded = false;
+    }
+
+    std::shared_ptr<Mask const> drawnShape() {
+        if (!g_drawnLoaded) {
+            g_drawnLoaded = true;
+            auto img = decodeImage(drawnShapePath(), ICON_SIZE);
+            if (img.isOk()) {
+                auto px = std::move(img).unwrap();
+                if (px.width == ICON_SIZE && px.height == ICON_SIZE) {
+                    std::vector<float> cover(size_t(ICON_SIZE) * ICON_SIZE);
+                    for (size_t i = 0; i < cover.size(); ++i) cover[i] = px.rgba[i * 4 + 3] / 255.f;
+                    g_drawn = std::make_shared<Mask const>(maskFromCover(std::move(cover)));
+                }
+            }
+        }
+        return g_drawn;
+    }
+
+    void setDrawnShape(std::vector<float> cover) {
+        if (cover.size() != size_t(ICON_SIZE) * ICON_SIZE) return;
+        g_drawnLoaded = true;
+        // white, with the shape in the alpha
+        Pixels img{ICON_SIZE, ICON_SIZE, std::vector<uint8_t>(cover.size() * 4, 255)};
+        for (size_t i = 0; i < cover.size(); ++i) {
+            img.rgba[i * 4 + 3] = uint8_t(std::clamp(cover[i], 0.f, 1.f) * 255.f + 0.5f);
+        }
+        if (auto saved = savePng(img, drawnShapePath()); saved.isErr()) {
+            log::warn("Couldn't keep the shape you drew: {}", saved.unwrapErr());
+        }
+        g_drawn = std::make_shared<Mask const>(maskFromCover(std::move(cover)));
+    }
+
     std::vector<IconType> const& photoModes() {
         static std::vector<IconType> const modes = [] {
             std::vector<IconType> out;
@@ -203,7 +254,8 @@ namespace skins {
             cut.shape = Shape::Square;
             cut.outline = false;
         }
-        auto saved = savePng(renderIcon(source, cut), dir / (id + ".png"));
+        auto mask = shapeMask(edit);
+        auto saved = savePng(renderIcon(source, cut, ICON_SIZE, mask.get()), dir / (id + ".png"));
         if (saved.isErr()) return Err(saved.unwrapErr());
         Mod::get()->setSavedValue<std::string>(shapeKey(id), shapeName(edit.shape));
         Mod::get()->setSavedValue<bool>(outlineKey(id), edit.outline);

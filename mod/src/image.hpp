@@ -22,6 +22,10 @@ namespace skins {
         Gamemode,
         // Like Gamemode, but the outline of each gamemode's first (default) icon.
         BaseIcon,
+        // The exact outline of any icon in the game, picked in the editor (IconEdit::iconMode/iconId).
+        AnyIcon,
+        // A shape you drew yourself (see skins::drawnShape).
+        Drawn,
         Rounded,
         Square,
         Circle,
@@ -51,6 +55,9 @@ namespace skins {
         float panY = 0.f;   // -1..1, bottom to top
         Shape shape = Shape::Gamemode;  // renderIcon draws Gamemode as Rounded
         bool outline = true;
+        // the icon an AnyIcon photo is cut to
+        IconType iconMode = IconType::Cube;
+        int iconId = 1;
     };
 
     // Size of a saved icon in pixels (GD's high-quality icons are about this big).
@@ -67,6 +74,8 @@ namespace skins {
     // Traces the alpha of the square `side` pixels wide centred on (cx, cy) in `img`, scaled to
     // size×size. Anything past the edges of `img` counts as outside.
     Mask maskFromAlpha(Pixels const& img, float cx, float cy, float side, int size = ICON_SIZE);
+    // A mask from how much of each pixel is inside (size×size, top row first), depth worked out.
+    Mask maskFromCover(std::vector<float> cover, int size = ICON_SIZE);
 
     // Reads a PNG, JPEG, BMP or GIF and shrinks it to at most `maxSide` pixels on its long side.
     geode::Result<Pixels> decodeImage(Path const& path, int maxSide = 768);

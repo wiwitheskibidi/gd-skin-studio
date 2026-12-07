@@ -24,12 +24,21 @@ namespace skins {
     bool tracesIcon(Shape shape);
     // The icon of this gamemode whose outline a photo of this shape takes, or 0 for none.
     int outlineIcon(Shape shape, IconType mode);
+    // The cut-out for an Any icon or Drawn photo (the icon picked, or the shape you drew), or null
+    // for the plain shapes, or a Drawn photo before you've drawn anything.
+    std::shared_ptr<Mask const> shapeMask(IconEdit const& edit);
+
+    // The shape you drew last (kept in the save folder), or null.
+    std::shared_ptr<Mask const> drawnShape();
+    // Keeps `cover` (ICON_SIZE×ICON_SIZE, top row first) as the shape you drew.
+    void setDrawnShape(std::vector<float> cover);
 
     Path photoDir();
     // File names (without .png) of saved photo icons, newest first.
     std::vector<std::string> listPhotos();
-    // Crops `source` as `edit` says and saves it. A Gamemode-shaped photo is saved as a plain
-    // square and gets its shape when it's shown; any other shape is saved already cut out.
+    // Crops `source` as `edit` says and saves it. A Gamemode or Base icon photo is saved as a plain
+    // square and gets its shape when it's shown; any other shape (an icon you picked or a shape you
+    // drew included) is saved already cut out.
     geode::Result<std::string> addPhoto(Pixels const& source, IconEdit const& edit, std::string const& name);
     void deletePhoto(std::string const& id);
 

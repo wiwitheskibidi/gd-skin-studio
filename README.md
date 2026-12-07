@@ -22,8 +22,12 @@ launcher forked from the open-source Geode launcher) and for PC (Steam).
   photo on several gamemodes still tells you which one you're in. If an icon
   can't be traced it falls back to a plain shape for that gamemode. **Base
   icon** does the same with each gamemode's first (default) icon instead of the
-  one you have equipped. Or pick a fixed shape: rounded, square, circle, arrow, ship, UFO, diamond, capsule,
-  robot, spider, hexagon, star or heart.
+  one you have equipped. **Any icon** lets you pick any icon in the game (a
+  tab per gamemode, every icon on pages) and cuts the photo to its exact
+  outline. **Drawn** is a shape you paint yourself over the photo (draw,
+  erase, brush size, undo, clear, fill, invert); the last shape you drew is
+  kept for next time. Or pick a fixed shape: rounded, square, circle, arrow,
+  ship, UFO, diamond, capsule, robot, spider, hexagon, star or heart.
   Photo icons only show on your screen; other players see your normal icon.
 
 It uses your own Geometry Dash install: on Android the Play Store game
